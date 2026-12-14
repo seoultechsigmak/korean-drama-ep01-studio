@@ -14,30 +14,36 @@
 
     function cameraView(camera, stage, progress, screen) {
         const framing = String(camera.framing || "");
-        const insert = /insert|인서트/i.test(framing);
+        const insert = camera.mode === "insert" || /insert|인서트/i.test(framing);
         const close = /close|detail|클로즈|가까운/i.test(framing);
         const wide = /wide|full|master|전체|와이드/i.test(framing);
         const paired = /two.shot|투숏/i.test(framing);
         const yaw = radians(finite(camera.yaw, /over.the.shoulder|ots|어깨/i.test(framing) ? 16 : 0));
-        const pitch = radians(clamp(finite(camera.pitch, wide ? 24 : 16), 4, 64));
+        const pitch = radians(clamp(finite(camera.pitch, wide ? 24 : 16), stage.directed ? -25 : 4, stage.directed ? 85 : 64));
         const yawX = Math.sin(yaw), yawY = Math.cos(yaw);
         const pitchZ = Math.sin(pitch), pitchDepth = Math.cos(pitch);
-        const distance = Math.max(12, stage.width * 1.35);
+        const legacyDistance = Math.max(12, stage.width * 1.35);
         const toX = finite(camera.targetX, stage.width / 2);
         const toY = finite(camera.targetY, stage.depth / 2);
-        const targetZ = finite(camera.targetZ, insert ? 0.32 : close ? 1.32 : wide ? 0.68 : 1.06);
+        const toZ = finite(camera.targetZ, insert ? 0.32 : close ? 1.32 : wide ? 0.68 : 1.06);
+        const targetZ = mix(finite(camera.fromTargetZ, toZ), toZ, progress);
         const targetX = mix(finite(camera.fromTargetX, toX), toX, progress);
         const targetY = mix(finite(camera.fromTargetY, toY), toY, progress);
-        const targetPan = camera.motion === "pan" ? (progress - 0.5) * 0.68 : 0;
+        const targetPan = camera.motion === "pan" && !stage.directed ? (progress - 0.5) * 0.68 : 0;
         const zoomMotion = camera.motion === "push" ? mix(0.94, 1.08, progress)
             : camera.motion === "pull" ? mix(1.08, 0.94, progress) : 1;
         const zoom = clamp(finite(camera.zoom, 1), 0.58, 3.2);
         const span = wide ? Math.max(stage.width * 1.05, stage.depth * 1.45) : insert ? 2.45
             : close ? 2.65 : paired ? 5.35 : 4.3;
         const baselineFov = wide ? 63 : close || insert ? 29 : 47;
-        const fov = clamp(finite(camera.fov, baselineFov), 22, 80);
+        const fov = clamp(finite(camera.fov, baselineFov), stage.directed ? 12 : 22, stage.directed ? 105 : 80);
         const fovScale = Math.tan(radians(baselineFov / 2)) / Math.tan(radians(fov / 2));
-        const lens = screen.width * distance / span * zoom * zoomMotion * fovScale;
+        // Directed scenes use horizontal FOV and a physical dolly distance in metres.
+        // Preserve the original custom animatics' calibrated, screen-relative optics.
+        const tangent = 2 * Math.tan(radians(fov / 2));
+        const distance = stage.directed ? Math.max(0.25, finite(camera.distance,
+            finite(camera.span, span) / tangent)) : legacyDistance;
+        const lens = screen.width * zoom * zoomMotion * (stage.directed ? 1 / tangent : distance / span * fovScale);
         const eye = {
             x: targetX + targetPan + yawX * pitchDepth * distance,
             y: targetY + yawY * pitchDepth * distance,
@@ -46,8 +52,9 @@
         function project(x, y, z) {
             const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
             const path = dx * yawX + dy * yawY;
-            const depth = Math.max(0.15, -path * pitchDepth - dz * pitchZ);
-            const scale = lens / depth;
+            const rawDepth = -path * pitchDepth - dz * pitchZ;
+            const depth = stage.directed ? rawDepth : Math.max(0.15, rawDepth);
+            const scale = lens / Math.max(0.15, depth);
             return {
                 x: screen.width / 2 + (dx * yawY - dy * yawX) * scale,
                 y: screen.height * 0.5 - (dz * pitchDepth - path * pitchZ) * scale,
@@ -55,7 +62,7 @@
                 depth,
             };
         }
-        return { eye, project };
+        return { eye, project, directed: stage.directed, screen, distance };
     }
 
     function polygon(ctx, points, fill, stroke) {
@@ -80,6 +87,89 @@
         ctx.strokeStyle = color;
         ctx.lineWidth = 0.8;
         ctx.stroke();
+    }
+
+    // Clip against the near plane before dividing by depth. A close-up may have
+    // desks, walls and even another actor behind the camera.
+    function clipNear(points, screen) {
+        const near = 0.15;
+        if (points.every(p => p.depth >= near)) return points;
+        const result = [];
+        let a = points[points.length - 1];
+        for (const b of points) {
+            if ((a.depth >= near) !== (b.depth >= near)) {
+                const t = (near - a.depth) / (b.depth - a.depth);
+                const edge = (key, center) => center + mix((a[key] - center) * Math.max(near, a.depth),
+                    (b[key] - center) * Math.max(near, b.depth), t) / near;
+                result.push({ x: edge("x", screen.width / 2), y: edge("y", screen.height / 2), depth: near });
+            }
+            if (b.depth >= near) result.push(b);
+            a = b;
+        }
+        return result;
+    }
+
+    function drawLocation(ctx, view, stage, screen) {
+        const { project, eye } = view;
+        const { width, depth, setting } = stage;
+        const outdoor = /^(campus|field|rain|park|street)$/.test(setting);
+        const wet = setting === "rain" || stage.rain;
+        const warm = /^(cafe|room|store|restaurant)$/.test(setting);
+        const night = setting === "room-night";
+        const wall = night ? "#788ba2" : warm ? "#efe2d0" : "#e8eee9";
+        const trim = warm ? "#b79a80" : "#90a7a6";
+        const ground = night ? "#727e90" : wet ? "#a1b1bb" : setting === "field" ? "#a6bf8e" :
+            outdoor ? "#c8cabb" : warm ? "#d7c2aa" : "#c9d5d3";
+        const gradient = ctx.createLinearGradient(0, 0, 0, screen.height);
+        gradient.addColorStop(0, wet ? "#839cae" : outdoor ? "#b0d6e5" : wall);
+        gradient.addColorStop(0.72, wet ? "#c2cfd4" : outdoor ? "#f3f4e5" : "#fffaf1");
+        gradient.addColorStop(1, ground);
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, screen.width, screen.height);
+        const panel = (a, b, z, top, fill) => polygon(ctx, clipNear([project(...a, z),
+            project(...b, z), project(...b, top), project(...a, top)], screen), fill);
+        const floor = (left, front, right, back, fill) => polygon(ctx, clipNear([project(left, front, 0),
+            project(right, front, 0), project(right, back, 0), project(left, back, 0)], screen), fill);
+        floor(-14, -14, width + 14, depth + 14, ground);
+        for (let x = -2; x < width + 2; x++) floor(x, -3, x + 0.012, depth + 3, "#21343b12");
+        for (let y = -2; y < depth + 2; y++) floor(-3, y, width + 3, y + 0.012, "#21343b12");
+        const backdrop = (a, b, length, side) => {
+            const p = (t) => [mix(a[0], b[0], t / length), mix(a[1], b[1], t / length)];
+            const strip = (x1, x2, z, top, color) => panel(p(x1), p(x2), z, top, color);
+            if (outdoor) {
+                for (let i = 0; i < length; i++) {
+                    const h = 1.9 + Math.sin(i * 4.12) * 0.7;
+                    strip(i, i + 0.94, 0, h, wet ? "#8a9caa" : "#acc8be");
+                    strip(i + 0.1, i + 0.83, 0, 0.9, wet ? "#7b919e" : "#93b0a2");
+                    strip(i + 0.2, i + 0.35, 0, 1.4, "#7d8177");
+                    strip(i - 0.06, i + 0.72, 1.16, 1.6 + h * 0.4, wet ? "#6a8983" : "#7ba38f");
+                }
+                strip(0, length, 0, 0.42, wet ? "#617e7b" : "#75977c");
+                return;
+            }
+            panel(a, b, 0, 4.5, side ? (night ? "#667c95" : warm ? "#e3d3c0" : "#dce6e4") : wall);
+            strip(0, length, 0, 0.82, night ? "#627489" : warm ? "#d6c2ac" : "#c9d9d5");
+            strip(0, length, 0, 0.12, trim);
+            strip(0, length, 0.8, 0.87, trim);
+            strip(0, length, 2.95, 3.06, trim);
+            if ((side || setting === "hallway") && !night) {
+                for (let x = 0.45; x + 1.26 < length; x += 1.56) {
+                    strip(x, x + 1.26, 1, 2.65, "#faf9f0");
+                    for (const offset of [0.05, 0.65]) {
+                        strip(x + offset, x + offset + 0.56, 1.06, 2.6, "#bddae2");
+                        strip(x + offset, x + offset + 0.56, 1.06, 1.55, "#aecbbf");
+                    }
+                    strip(x - 0.04, x + 1.3, 0.95, 1, trim);
+                }
+            } else {
+                for (let x = 0.5; x < length; x += 1.5) strip(x, x + 0.018, 0.12, 0.8, trim);
+            }
+        };
+        // A cutaway set: omit the camera-side walls.
+        const y = eye.y >= depth / 2 ? -0.4 : depth + 0.4;
+        const x = eye.x >= width / 2 ? -0.4 : width + 0.4;
+        backdrop([-0.4, y], [width + 0.4, y], width + 0.8, false);
+        backdrop([x, -0.4], [x, depth + 0.4], depth + 0.8, true);
     }
 
     function drawStage(ctx, view, stage, screen) {
@@ -111,7 +201,7 @@
             const angle = index * Math.PI / 6;
             points.push(project(x + Math.cos(angle) * spread, y + Math.sin(angle) * spread * 0.8, 0.003));
         }
-        polygon(ctx, points, "rgba(32, 50, 71, " + opacity + ")");
+        if (points.every(p => p.depth > 0.15)) polygon(ctx, points, "rgba(32, 50, 71, " + opacity + ")");
     }
 
     const faces = [
@@ -136,9 +226,83 @@
             const normalY = face.ny * cos - face.nx * sin;
             if (normalX * ex + normalY * ey + face.nz * ez <= 0) continue;
             const points = face.points.map((index) => corners[index]);
+            if (view.directed && (points.every(p => p.depth < 0.15)
+                || points.every(p => p.x < 0) || points.every(p => p.x > view.screen.width)
+                || points.every(p => p.y < 0) || points.every(p => p.y > view.screen.height))) continue;
             const distance = points.reduce((sum, point) => sum + point.depth, 0) / 4;
             queue.push({ points, fill, distance, shade: face.shade });
         }
+    }
+
+    // Adjacent desks, hands and small objects overlap in depth. Sorting whole
+    // faces by their centres makes a table cover a hand on top of it. Draw the
+    // convex faces into a shared depth buffer, interpolating reciprocal depth.
+    let surface;
+    function drawDepthFaces(ctx, queue, screen) {
+        const width = Math.min(1600, Math.ceil(screen.width * 1.55));
+        const ratio = width / screen.width, height = Math.ceil(screen.height * ratio);
+        if (!surface || surface.width !== width || surface.height !== height) {
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const painter = canvas.getContext("2d");
+            const pixels = painter.createImageData(width, height);
+            surface = { canvas, painter, width, height, pixels,
+                depths: new Float32Array(width * height), colors: new Uint32Array(pixels.data.buffer) };
+        }
+        const { painter, pixels, depths, colors, canvas } = surface;
+        depths.fill(0);
+        colors.fill(0);
+        for (const face of queue) {
+            const points = clipNear(face.points, screen);
+            if (points.length < 3) continue;
+            let top = height, bottom = 0, left = width, right = 0;
+            for (const p of points) {
+                top = Math.min(top, p.y * ratio);
+                bottom = Math.max(bottom, p.y * ratio);
+                left = Math.min(left, p.x * ratio);
+                right = Math.max(right, p.x * ratio);
+            }
+            if (left >= width || right <= 0 || top >= bottom) continue;
+            const base = parseInt(face.fill.slice(1), 16);
+            const channel = shift => Math.round(mix((base >>> shift) & 255,
+                face.shade > 0 ? 18 : 255, Math.abs(face.shade)));
+            const color = (255 << 24) | (channel(0) << 16) | (channel(8) << 8) | channel(16);
+            const edges = [];
+            let a = points[points.length - 1];
+            for (const b of points) {
+                if (Math.abs(a.y - b.y) > 0.00001) {
+                    const from = a.y < b.y ? a : b, to = from === a ? b : a;
+                    edges.push({
+                        y0: from.y * ratio, y1: to.y * ratio, x: from.x * ratio, z: 1 / from.depth,
+                        dx: (to.x - from.x) / (to.y - from.y),
+                        dz: (1 / to.depth - 1 / from.depth) / ((to.y - from.y) * ratio),
+                    });
+                }
+                a = b;
+            }
+            for (let y = Math.ceil(top - 0.5); y < bottom - 0.5; y++) {
+                let x0 = Infinity, x1 = -Infinity, z0 = 0, z1 = 0;
+                for (const edge of edges) {
+                    if (y + 0.5 < edge.y0 || y + 0.5 >= edge.y1) continue;
+                    const t = y + 0.5 - edge.y0, x = edge.x + t * edge.dx;
+                    if (x < x0) { x0 = x; z0 = edge.z + t * edge.dz; }
+                    if (x > x1) { x1 = x; z1 = edge.z + t * edge.dz; }
+                }
+                if (x1 <= x0) continue;
+                const first = Math.max(0, Math.ceil(x0 - 0.5));
+                const end = Math.min(width, Math.ceil(x1 - 0.5)) + y * width;
+                const dz = (z1 - z0) / (x1 - x0);
+                let z = z0 + (first + 0.5 - x0) * dz;
+                for (let i = first + y * width; i < end; i++, z += dz) {
+                    if (z <= depths[i]) continue;
+                    depths[i] = z;
+                    colors[i] = color;
+                }
+            }
+        }
+        painter.putImageData(pixels, 0, 0);
+        ctx.drawImage(canvas, 0, 0, screen.width, screen.height);
     }
 
     function actorPose(actor, cut, progress) {
@@ -148,8 +312,9 @@
         const distance = Math.hypot(x - startX, y - startY);
         const activity = String(actor.activity || "");
         const walk = distance > 0.12 || /walk|run|이동|걷|뛰|입장|퇴장/i.test(activity);
-        const seated = actor.pose === "seated" || /sit|seated|앉/i.test(activity);
-        const fromSeated = actor.fromPose ? actor.fromPose === "seated" : seated;
+        const seated = actor.pose === "seated" || actor.pose === "ground" || /sit|seated|앉/i.test(activity);
+        const fromSeated = actor.fromPose ? /^(seated|ground)$/.test(actor.fromPose) : seated;
+        const ground = mix(Number((actor.fromPose || actor.pose) === "ground"), Number(actor.pose === "ground"), smooth(time));
         const action = /reach|gesture|point|wave|catch|present|offer|give|embrace|speak|talk|react|손|고개|반응|말하|대사|짓/i.test(activity);
         const wave = /wave|손을 흔/i.test(activity);
         const bend = /bend|stoop|pick|숙이/i.test(activity)
@@ -167,8 +332,110 @@
             x: mix(startX, x, move), y: mix(startY, y, move),
             facing: fromFacing + turn * smooth(Math.min(1, time * 2.2)) +
                 (/shake/i.test(activity) ? Math.sin(time * 8 * Math.PI) * Math.sin(time * Math.PI) * 0.18 : 0),
-            gait, bob, hand, seat: mix(Number(fromSeated), Number(seated), smooth(time)),
+            time, activity, phase, ground, gait, bob, hand, seat: mix(Number(fromSeated), Number(seated), smooth(time)),
         };
+    }
+
+    // A beam is a rectangular limb between two joints, oriented in all three axes.
+    function limb(queue, view, a, b, size, fill) {
+        const [dx, dy, dz] = b.map((v, i) => v - a[i]);
+        const length = Math.hypot(dx, dy, dz);
+        if (length < 0.001) return;
+        const yaw = Math.atan2(dx, dy), sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const half = size / 2, radial = Math.hypot(dx, dy) / length;
+        const ring = ([x, y, z]) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([r, f]) =>
+            view.project(x + half * (r * cos - f * dz * sin / length),
+                y + half * (-r * sin - f * dz * cos / length), z + half * f * radial));
+        const from = ring(a), to = ring(b);
+        for (let i = 0; i < 4; i++) {
+            const j = (i + 1) % 4;
+            queue.push({ points: [from[i], from[j], to[j], to[i]], fill, shade: [-0.12, 0.12, 0.27, 0.06][i] });
+        }
+        queue.push({ points: from, fill, shade: 0.15 }, { points: to, fill, shade: 0.04 });
+    }
+
+    function directedActor(ctx, queue, view, actor, pose, target, chair, speaking) {
+        const { x, y, facing, gait, seat, ground, phase, time, activity } = pose;
+        const color = actor.color || "#5676a8", shoes = "#354255", trousers = "#475369";
+        const skin = "#eec39e", hair = "#40383d", ink = "#302b34";
+        const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+        const hips = chair && seat > 0.5 ? radians(finite(chair.facing, 0) + 180) : facing;
+        const torso = hips + turn(hips, facing) * 0.55;
+        // A cube hides both eyes at an exact profile. Open the face slightly
+        // toward the lens while preserving left/right gaze and OTS backs.
+        const angle = turn(facing, Math.atan2(view.eye.x - x, view.eye.y - y));
+        const threeQuarter = clamp((Math.abs(angle) - 0.78) * 0.83, 0, 0.52)
+            * clamp((2.16 - Math.abs(angle)) / 0.42, 0, 1);
+        const look = facing + Math.sign(angle) * threeQuarter;
+        const lean = /bend|search|lookdown|reach|pick|찾|숙이/i.test(activity) ? Math.sin(time * Math.PI) : 0;
+        const bob = Math.max(-0.16, pose.bob) - lean * 0.04;
+        const hip = mix(0.84, 0.49, seat) - ground * 0.42;
+        const shoulder = hip + 0.47 + bob;
+        const local = (r, f, z, yaw = torso) => [x + Math.cos(yaw) * r + Math.sin(yaw) * f,
+            y - Math.sin(yaw) * r + Math.cos(yaw) * f, z];
+        const part = (r, f, z, w, d, h, fill, yaw = torso) =>
+            box(queue, view, ...local(r, f, z, yaw), w, d, h, yaw, fill);
+        shadow(ctx, view.project, x, y, 0.38, 0.18);
+        for (const side of [-1, 1]) {
+            const stride = gait * side;
+            const lift = Math.max(0, stride * 0.35);
+            const foot = mix(stride, 0.39 + ground * 0.23, seat);
+            const knee = local(side * 0.113, foot * 0.62 + seat * 0.128, 0.47 + lift - ground * 0.21, hips);
+            const ankle = local(side * 0.113, foot, 0.08 + lift, hips);
+            part(side * 0.113, foot + 0.05, lift, 0.175, 0.29, 0.105, shoes, hips);
+            limb(queue, view, knee, ankle, 0.156, trousers);
+            limb(queue, view, local(side * 0.113, -0.02, hip + 0.04, hips), knee, 0.178, trousers);
+        }
+        part(0, 0, hip, 0.435, 0.31, 0.14, trousers, hips);
+        part(0, lean * 0.055, hip + 0.08, 0.46, 0.3, shoulder - hip + 0.01, color);
+        part(0, lean * 0.06 + 0.137, shoulder - 0.12, 0.113, 0.034, 0.13, "#f6eee2");
+        part(0, lean * 0.085, shoulder, 0.14, 0.138, 0.12, skin);
+        const aim = target && (target.x - x) * Math.cos(torso) - (target.y - y) * Math.sin(torso);
+        for (const side of [-1, 1]) {
+            const active = target && side === (aim < 0 ? -1 : 1);
+            const reach = side === 1 && !target ? pose.hand : seat * 0.018;
+            const start = local(side * 0.265, lean * 0.08, shoulder - 0.05);
+            const gesture = side === 1 && !target && /point|wave|gesture|reach/.test(activity) ? Math.sin(time * Math.PI) : 0;
+            const lift = /wave/.test(activity) ? 0.57 - seat * 0.31 : /point|reach/.test(activity) ? 0.32 - seat * 0.18 : 0.17;
+            const wrist = local(side * 0.275 + (/wave/.test(activity) ? gesture * Math.sin(phase) * 0.15 : 0),
+                gait * side + 0.06 + reach + 0.31 * seat + gesture * 0.175,
+                hip + 0.015 + 0.335 * seat + 0.08 * ground + reach * (gesture ? 0.32 : 0.56) + gesture * lift);
+            if (active) {
+                const t = [target.x, target.y, target.z];
+                const amount = Math.min(1, 0.87 / Math.hypot(...t.map((v, i) => v - start[i])));
+                for (let i = 0; i < 3; i++) wrist[i] = mix(start[i], t[i], amount);
+            }
+            const elbow = start.map((v, i) => mix(v, wrist[i], 0.5));
+            elbow[2] -= (active || seat > 0.5) ? 0.14 : 0.03;
+            if (active && target.overhead) {
+                elbow[0] += Math.cos(torso) * side * 0.22;
+                elbow[1] -= Math.sin(torso) * side * 0.22;
+            }
+            limb(queue, view, start, elbow, 0.136, color);
+            limb(queue, view, elbow, wrist, 0.112, color);
+            box(queue, view, wrist[0], wrist[1], wrist[2] - 0.055, 0.106, 0.116, 0.11, torso, skin);
+        }
+        const nod = /nod|react|끄덕/.test(activity) ? 0.025 * Math.sin(time * Math.PI * 2) : 0;
+        const eyeZ = hip + 0.701 + bob + nod;
+        const head = (r, f, z, w, d, h, fill) => part(r, f + lean * 0.13, eyeZ + z, w, d, h, fill, look);
+        head(0, 0, -0.148, 0.295, 0.277, 0.266, skin);
+        head(0, -0.016, 0.093, 0.323, 0.313, 0.084, hair);
+        head(0, -0.129, -0.098, 0.32, 0.067, 0.21, hair);
+        const blink = Math.cos(phase * 0.25 + x + y) > 0.996;
+        for (const s of [-1, 1]) {
+            head(s * 0.141, -0.042, 0.003, 0.047, 0.177, 0.11, hair);
+            head(s * 0.151, 0.012, -0.056, 0.026, 0.066, 0.073, skin);
+            const wink = s === 1 && /wink/.test(activity) && time > 0.32 && time < 0.67;
+            head(s * 0.065 - Math.sign(angle) * threeQuarter * 0.022, 0.141, -0.013, 0.023, 0.01,
+                blink || wink ? 0.006 : 0.032, ink);
+            head(s * 0.065, 0.141, 0.043, 0.053, 0.01, 0.01, hair);
+        }
+        head(0, 0.151, -0.048, 0.028, 0.031, 0.039, "#e0ab89");
+        head(0, 0.141, -0.094, 0.065, 0.012, speaking ? 0.014 + Math.abs(Math.sin(phase)) * 0.029 : 0.011, "#86534a");
+        if (/smile|laugh|미소|웃/.test(activity)) {
+            for (const s of [-1, 1]) head(s * 0.037, 0.142, -0.086, 0.014, 0.012, 0.014, "#86534a");
+        }
+        return { point: view.project(x, y, eyeZ + 0.194), name: actor.name, fill: color, speaking };
     }
 
     function actorBlocks(ctx, queue, view, actor, pose, armTarget) {
@@ -205,8 +472,20 @@
         return { point: view.project(x, y, hip + 0.87 + bob), name: actor.name, fill: color };
     }
 
-    function propPose(prop, poses, progress) {
+    function propPose(prop, poses, progress, directed) {
         const holderPosition = (holder, hand) => {
+            if (directed) {
+                const head = prop.attachPoint === "head";
+                const reach = head ? 0 : finite(prop.sideOffset, 0.26) * (hand === "left" ? -1 : 1);
+                const forward = head ? 0 : finite(prop.forwardOffset, 0.39);
+                return {
+                    x: holder.x + Math.cos(holder.facing) * reach + Math.sin(holder.facing) * forward + finite(prop.offsetX, 0),
+                    y: holder.y - Math.sin(holder.facing) * reach + Math.cos(holder.facing) * forward + finite(prop.offsetY, 0),
+                    z: finite(prop.holderHeight, head ? mix(1.69, 1.34, holder.seat) : mix(1.17, 0.88, holder.seat))
+                        + holder.bob - holder.ground * 0.42 + finite(prop.heightOffset, 0),
+                    facing: holder.facing,
+                };
+            }
             const side = prop.attachPoint === "back" ? 0 : hand === "left" ? -1 : 1;
             const reach = 0.43 + holder.hand;
             const forward = finite(prop.forwardOffset, prop.attachPoint === "back" ? -0.29 : 0.1);
@@ -218,19 +497,211 @@
             };
         };
         const toX = finite(prop.x, 5), toY = finite(prop.y, 3), z = finite(prop.z, 0);
-        const holder = poses.get(prop.holderId);
-        const previous = poses.get(Object.hasOwn(prop, "fromHolderId") ? prop.fromHolderId : prop.holderId);
+        const holder = !prop.positioned && poses.get(prop.holderId);
+        const previous = !prop.positioned && poses.get(Object.hasOwn(prop, "fromHolderId") ? prop.fromHolderId : prop.holderId);
         const facing = radians(finite(prop.facing, 0));
         const start = previous ? holderPosition(previous, prop.fromHand || prop.hand)
-            : { x: finite(prop.fromX, toX), y: finite(prop.fromY, toY), z: finite(prop.fromZ, z), facing };
+            : { x: finite(prop.fromX, toX), y: finite(prop.fromY, toY), z: finite(prop.fromZ, z), facing: radians(finite(prop.fromFacing, finite(prop.facing, 0))) };
         const end = holder ? holderPosition(holder, prop.hand) : { x: toX, y: toY, z, facing };
         const amount = smooth(timed(prop, progress));
         return {
             x: mix(start.x, end.x, amount),
             y: mix(start.y, end.y, amount),
             z: mix(start.z, end.z, amount) + 4 * finite(prop.arcHeight, 0) * amount * (1 - amount),
-            facing: mix(start.facing, end.facing, amount),
+            facing: directed ? start.facing + Math.atan2(Math.sin(end.facing - start.facing),
+                Math.cos(end.facing - start.facing)) * amount : mix(start.facing, end.facing, amount),
         };
+    }
+
+    function canopy(queue, view, x, y, z, radius, h, color) {
+        const tip = view.project(x, y, z + h);
+        const ring = i => view.project(x + Math.cos(i * Math.PI / 8) * radius, y + Math.sin(i * Math.PI / 8) * radius, z);
+        for (let i = 0; i < 16; i++) {
+            queue.push({ points: [tip, ring(i), ring(i + 1)], fill: color,
+                shade: Math.sin(i * Math.PI / 8) * 0.13 + (i % 2) * 0.07 });
+        }
+    }
+
+    function setPiece(part, kind, prop, width, height) {
+        const w = prop.width, h = prop.height;
+        const trim = "#e6e4dc", steel = "#627682";
+        switch (kind) {
+        case "board":
+        case "window":
+        case "mirror":
+            if (kind === "mirror" && prop.type !== "fixture") return false;
+            part(0, 0, 0, width, 0.09, height, trim);
+            for (const side of [-1, 1]) {
+                part(0, 0.049 * side, 0.045, width - 0.09, 0.014, height - 0.09,
+                    kind === "board" ? "#3f665f" : "#b3d6e4");
+            }
+            if (kind === "board") {
+                part(0, 0, 0, width + 0.04, 0.22, 0.045, steel);
+                part(-0.31, 0.078, 0.046, 0.15, 0.04, 0.047, "#f9b46c");
+            } else if (kind === "window") {
+                part(0, 0, 0, 0.045, 0.12, height, trim);
+                part(0, 0, height * 0.65, width, 0.12, 0.045, trim);
+            }
+            break;
+        case "door":
+            part(0, 0, 0, width, 0.1, height, "#af9476");
+            for (const s of [-1, 1]) {
+                part(s * width * 0.48, 0, 0, 0.07, 0.18, height, "#836a59");
+                part(0, 0.056 * s, height * 0.54, width * 0.72, 0.024, height * 0.34, "#b2c7ce");
+            }
+            part(0, 0, height - 0.055, width, 0.18, 0.08, "#836a59");
+            part(width * 0.34, 0, height * 0.44, 0.11, 0.26, 0.045, steel);
+            break;
+        case "shelf":
+            for (const s of [-1, 1]) part(s * (w || 1.8) * 0.5, 0, 0, 0.065, 0.48, h || 2, steel);
+            for (let i = 0; i < 5; i++) {
+                const z = i * (h || 2) / 5;
+                part(0, 0, z, w || 1.8, 0.45, 0.06, trim);
+                for (let n = -3; n <= 3; n++) {
+                    part(n * (w || 1.8) / 7.2, 0, z + 0.06, (w || 1.8) / 8.1, 0.28,
+                        0.18 + ((n + i + 3) % 3) * 0.034, ["#b85b49", "#b0b77d", "#e9b974", "#7da6ba"][(n + i + 3) % 4]);
+                }
+            }
+            break;
+        case "counter":
+            part(0, 0, 0, w || 2.5, prop.depth || 0.76, h || 0.9, "#a88b74");
+            part(0, 0, h || 0.9, (w || 2.5) + 0.09, (prop.depth || 0.76) + 0.09, 0.064, trim);
+            break;
+        default: return false;
+        }
+        return true;
+    }
+
+    function handheld(part, kind, prop, progress) {
+        const white = "#f6f3e7", dark = "#304051", brass = "#d9a04c";
+        const color = (fallback) => prop.color || fallback;
+        const state = progress < finite(prop.stateAt, 0.5) ? prop.fromState : prop.state;
+        switch (kind) {
+        case "pencil":
+        case "pen":
+            part(0, 0, 0, 0.255, 0.024, 0.024, color(kind === "pencil" ? "#edaf32" : "#2652a7"));
+            part(0.126, 0, 0, 0.045, 0.026, 0.026, kind === "pencil" ? "#d56d69" : dark);
+            part(0.096, 0, 0, 0.016, 0.028, 0.028, white);
+            if (state !== "broken") {
+                part(-0.136, 0, 0.003, 0.025, 0.018, 0.018, "#e6bf8b");
+                part(-0.153, 0, 0.006, 0.015, 0.012, 0.012, dark);
+            } else part(-0.175, 0.032, 0.002, 0.026, 0.015, 0.015, dark);
+            break;
+        case "case":
+        case "glasses":
+            part(0, 0, 0, 0.335, 0.143, 0.071, color(kind === "glasses" ? dark : "#5982aa"));
+            part(0, 0, 0.071, 0.305, 0.119, 0.008, dark);
+            part(0, -0.065, 0.07, 0.338, 0.019, 0.028, "#81afc4");
+            if (/열림|open/.test(state)) {
+                part(0, -0.07, 0.08, 0.324, 0.015, 0.093, color("#81afc4"));
+                part(0, -0.061, 0.091, 0.283, 0.01, 0.06, "#adc8d3");
+            } else {
+                part(0, 0, 0.08, 0.324, 0.119, 0.012, color("#81afc4"));
+                part(0.1, 0, 0.09, 0.047, 0.023, 0.01, brass);
+            }
+            break;
+        case "eraser":
+        case "tissue":
+        case "wallet":
+        case "sponge":
+            if (kind === "eraser") {
+                part(0, 0, 0, 0.126, 0.064, 0.046, white);
+                part(0.014, 0, 0, 0.08, 0.068, 0.048, color("#4470ad"));
+            } else if (kind === "tissue") {
+                part(0, 0, 0, 0.17, 0.085, 0.065, "#cee7e7");
+                part(-0.015, 0, 0.05, 0.105, 0.036, 0.092, white);
+                part(0.033, 0.022, 0.05, 0.06, 0.04, 0.056, "#fafafa");
+            } else if (kind === "wallet") {
+                part(0, 0, 0, 0.206, 0.122, 0.051, color("#6b413b"));
+                part(-0.057, 0, 0.051, 0.028, 0.126, 0.012, brass);
+            } else part(0, 0, 0, 0.126, 0.087, 0.061, color("#f2c696"));
+            break;
+        case "watch":
+            part(0, 0, 0, 0.266, 0.053, 0.018, color("#6c5245"));
+            part(0, 0, 0.01, 0.102, 0.102, 0.029, brass);
+            part(0, 0, 0.039, 0.088, 0.088, 0.004, white);
+            part(0, 0.016, 0.043, 0.006, 0.035, 0.004, dark);
+            part(0.012, 0, 0.043, 0.025, 0.006, 0.004, dark);
+            break;
+        case "laptop":
+        case "book":
+        case "notebook":
+            if (kind === "laptop") {
+                part(0, 0, 0, 0.442, 0.312, 0.04, "#6e7d8a");
+                part(0, 0, 0.04, 0.441, 0.311, 0.016, color("#a3afba"));
+                part(0.107, 0.091, 0.056, 0.158, 0.054, 0.004, white);
+            } else {
+                const cover = color(kind === "book" ? "#39897c" : "#cc7253");
+                part(0, 0, 0, 0.247, 0.322, 0.057, white);
+                part(-0.113, 0, 0, 0.029, 0.328, 0.066, cover);
+                part(0, 0, 0.057, 0.254, 0.328, 0.012, cover);
+                part(0.012, 0.069, 0.069, 0.151, 0.043, 0.004, white);
+            }
+            break;
+        case "phone":
+        case "smartphone":
+        case "mirror":
+            part(0, 0, 0, 0.153, 0.035, 0.252, color(kind === "mirror" ? "#d8999d" : dark));
+            part(0, 0.018, 0.021, 0.129, 0.006, 0.214, kind === "mirror" ? "#bcdfed" : "#70aacf");
+            part(-0.042, -0.018, 0.189, 0.035, 0.007, 0.035, "#8291a3");
+            break;
+        case "cup":
+        case "bottle":
+        case "lipstick": {
+            const lip = kind === "lipstick", bottle = kind === "bottle";
+            const w = lip ? 0.046 : 0.107, h = lip ? 0.115 : bottle ? 0.236 : 0.145;
+            part(0, 0, 0, w, w, h, color(lip ? dark : bottle ? "#97cee1" : "#d49c67"));
+            part(0, 0, h * 0.35, w + 0.004, w + 0.004, h * 0.38, lip ? brass : white);
+            const cap = w * (lip ? 0.7 : bottle ? 0.55 : 1.1);
+            part(0, 0, h, cap, cap, lip ? 0.056 : 0.036, lip ? "#c84662" : bottle ? "#4972a9" : white);
+            break;
+        }
+        case "cash":
+            part(0, 0, 0, 0.211, 0.101, 0.009, color("#77b782"));
+            part(0, 0, 0.009, 0.073, 0.061, 0.002, "#c2dab4");
+            break;
+        case "shopping":
+        case "bag": {
+            const height = prop.height || 0.384;
+            part(0, 0, 0, prop.width || 0.336, prop.depth || 0.22, height, color(kind === "bag" ? "#627491" : "#d8b685"));
+            part(0, (prop.depth || 0.22) / 2, 0.056, 0.237, 0.057, 0.161, color(kind === "bag" ? "#475873" : "#eed2aa"));
+            if (state === "open") part(0, 0, height, 0.293, 0.162, 0.008, "#29374c");
+            else {
+                for (const s of [-1, 1]) part(s * 0.091, 0, height, 0.022, 0.032, 0.085, dark);
+                part(0, 0, height + 0.085, 0.203, 0.032, 0.022, dark);
+            }
+            break;
+        }
+        case "pizza":
+        case "meal":
+        case "tray":
+            part(0, 0, 0, 0.466, 0.334, 0.026, color("#938473"));
+            for (const s of [-1, 1]) {
+                part(s * 0.103, 0, 0.026, 0.191, 0.236, 0.045, white);
+                part(s * 0.103, 0, 0.071, 0.158, 0.196, 0.022, s === 1 ? brass : "#c66443");
+            }
+            break;
+        case "spoon":
+        case "chopsticks":
+            part(0, -0.023, 0, 0.275, 0.016, 0.016, "#8f9fa4");
+            if (kind === "spoon") part(-0.114, -0.023, 0, 0.069, 0.061, 0.021, "#9daeb3");
+            else part(0, 0.023, 0, 0.275, 0.016, 0.016, "#8f9fa4");
+            break;
+        case "motorcycle":
+        case "scooter":
+            for (const s of [-1, 1]) {
+                part(s * 0.59, 0, 0, 0.405, 0.19, 0.403, dark);
+                part(s * 0.59, 0, 0.089, 0.225, 0.215, 0.225, "#bac5c7");
+            }
+            part(0, 0, 0.355, 1.35, 0.334, 0.169, color("#b74d40"));
+            part(-0.365, 0, 0.51, 0.665, 0.391, 0.241, dark);
+            part(-0.62, 0, 0.752, 0.51, 0.454, 0.445, "#db994b");
+            part(0.49, 0, 0.51, 0.259, 0.32, 0.532, color("#b74d40"));
+            part(0.439, 0, 1.04, 0.069, 0.689, 0.069, dark);
+            break;
+        default: return false;
+        }
+        return true;
     }
 
     function propBlock(ctx, queue, view, prop, pose, progress) {
@@ -253,11 +724,28 @@
         const depth = clamp(finite(prop.depth, finite(prop.size, defaults[1])), 0.035, 10);
         const height = clamp(finite(prop.height, defaults[2]), 0.04, 3);
         const color = prop.color || defaults[3];
-        shadow(ctx, view.project, x, y, Math.min(1.15, width * 0.62), 0.15);
+        if (!view.directed || z < 0.12) shadow(ctx, view.project, x, y, Math.min(1.15, width * 0.62), 0.15);
         const part = (right, forward, bottom, w, d, h, fill = color) => {
             box(queue, view, x + right * Math.cos(facing) + forward * Math.sin(facing),
                 y + forward * Math.cos(facing) - right * Math.sin(facing), z + bottom, w, d, h, facing, fill);
         };
+        if (view.directed) {
+            if (setPiece(part, kind, prop, width, height) || handheld(part, kind, prop, progress)) return;
+            if (kind === "umbrella") {
+                const isOpen = state => Number(/^(open|열림|펼침)$/i.test(state));
+                const open = mix(isOpen(prop.fromState), isOpen(prop.state), smooth(clamp((progress - 0.14) * 2, 0, 1)));
+                const top = mix(0.68, 1.08, open);
+                part(0, 0, 0, 0.034, 0.034, top, "#3e5163");
+                part(0, 0, -0.05, 0.062, 0.062, 0.153, "#7e614b");
+                canopy(queue, view, x, y, z + mix(0.12, 0.77, open), mix(0.11, finite(prop.radius, 1.05), open),
+                    mix(0.54, 0.27, open), prop.color || "#4388b6");
+                return;
+            }
+            if (kind === "hat") {
+                canopy(queue, view, x, y, z, 0.41, 0.28, prop.color || "#dfb578");
+                return;
+            }
+        }
         if (/^(?:bench|table|desk|chair)$/.test(kind)) {
             const seat = kind === "chair" ? height * 0.61 : height;
             for (const side of [-1, 1]) {
@@ -279,9 +767,11 @@
             part(0, depth * 0.5, height * 0.48, width * 0.9, 0.055, height * 0.54);
         } else if (kind === "ball") {
             const center = view.project(x, y, z + height * 0.5);
+            if (center.depth < 0.15) return;
             const circle = (radius, points) => Array.from({ length: points }, (_, index) => {
                 const angle = index * Math.PI * 2 / points;
-                return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
+                return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius,
+                    depth: center.depth - (points === 5 ? 0.006 : 0) };
             });
             const radius = center.scale * width / 2;
             queue.push({ points: circle(radius, 20), fill: color, distance: center.depth, shade: -0.09 });
@@ -362,15 +852,15 @@
         if (chosen || text[0]) print(chosen || text.join(" · "), top + height * 0.83, Math.max(9, width * 0.058));
     }
 
-    function drawLabels(ctx, labels, screen) {
-        const height = clamp(screen.width / 57, 13, 19);
+    function drawLabels(ctx, labels, screen, directed = false) {
+        const height = directed ? clamp(screen.width / 39, screen.width < 370 ? 11 : 15, 25) : clamp(screen.width / 57, 13, 19);
         ctx.font = "600 " + Math.round(height * 0.75) + "px Studio, Pretendard, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         const occupied = [];
-        for (const { point, name, fill } of labels) {
+        for (const { point, name, fill, speaking } of labels) {
             if (!name || point.x < 0 || point.x > screen.width || point.y < 0 || point.y > screen.height) continue;
-            const width = Math.min(screen.width * 0.24, ctx.measureText(name).width + 18);
+            const width = Math.min(screen.width * (directed ? 0.38 : 0.24), ctx.measureText(name).width + 18);
             const left = clamp(point.x - width / 2, 3, screen.width - width - 3);
             let top = Math.max(3, point.y - height - 3);
             for (const other of occupied) {
@@ -378,7 +868,21 @@
                     top = Math.max(3, other.top - height - 2);
                 }
             }
+            if (directed && occupied.some(other => left < other.right && left + width > other.left &&
+                top < other.top + height && top + height > other.top)) continue;
             occupied.push({ left, right: left + width, top });
+            if (directed) {
+                ctx.fillStyle = speaking ? "#173546" : "#213341de";
+                ctx.beginPath();
+                if (ctx.roundRect) ctx.roundRect(left, top, width, height, 5);
+                else ctx.rect(left, top, width, height);
+                ctx.fill();
+                ctx.fillStyle = speaking ? "#ffc96f" : fill;
+                ctx.fillRect(left + 4, top + 3, 3, height - 6);
+                ctx.fillStyle = "#fff";
+                ctx.fillText(name, left + width / 2 + 2, top + height / 2 + 0.5, width - 12);
+                continue;
+            }
             ctx.fillStyle = "#1c3044";
             ctx.fillRect(left, top, width, height);
             ctx.fillStyle = fill;
@@ -394,11 +898,133 @@
         return (start && progress < 1) || (end && progress > 0);
     }
 
+    function rain(ctx, screen, seconds) {
+        ctx.strokeStyle = "rgba(249,253,255,0.58)";
+        ctx.lineWidth = Math.max(0.7, screen.width / 810);
+        ctx.beginPath();
+        for (let i = 1; i <= 108; i++) {
+            const x = ((i * 0.618034 + seconds * 0.08) % 1) * screen.width;
+            const y = ((i * i * 0.39721 + seconds * (0.9 + (i % 7) / 19)) % 1) * screen.height;
+            const size = screen.height * (0.014 + 0.004 * (i % 6));
+            ctx.moveTo(x, y);
+            ctx.lineTo(x - size * 0.19, y + size);
+        }
+        ctx.stroke();
+    }
+
+    function directedFrame(ctx, cut, stage, view, screen, poses, placed, insert, progress) {
+        const { camera } = cut;
+        const targets = new Set(camera.subjectIds);
+        const focus = (cut.cast || []).filter(a => targets.has(a.id) && visibleAt(a, progress));
+        const eyePoint = actor => {
+            const p = poses.get(actor.id);
+            return view.project(p.x, p.y, 1.54 - 0.35 * p.seat - 0.42 * p.ground + p.bob);
+        };
+        const heads = focus.map(eyePoint);
+        const queue = [], labels = [];
+        const rainOn = cut.rain ?? (stage.setting === "rain" || stage.rain);
+        const hands = new Map();
+        const chairs = placed.filter(({ prop }) => prop.kind === "chair");
+        drawLocation(ctx, view, { ...stage, rain: rainOn }, screen);
+        for (const { prop, pose } of placed) {
+            const point = view.project(pose.x, pose.y, pose.z);
+            // Cut away the near wall so the camera can face in either direction.
+            if (/^(board|door|window|shelf|counter|mirror)$/.test(prop.kind) &&
+                !targets.has(prop.id) && point.depth < view.distance - 0.38) continue;
+            if (prop.holderId && /^(pencil|pen)$/.test(prop.kind)) {
+                // Lay the pencil along the grip, pointing toward the recipient.
+                pose.facing -= Math.PI / 2;
+            }
+            if (prop.holderId && prop.kind === "shopping") {
+                const h = poses.get(prop.holderId);
+                if (h) {
+                    const t = mix(Number(prop.fromState === "overhead"), Number(prop.state === "overhead"),
+                        smooth(Math.min(1, progress * 2)));
+                    pose.x = mix(pose.x, h.x, t);
+                    pose.y = mix(pose.y, h.y, t);
+                    pose.z = mix(0.35 + h.gait * 0.25, 1.82 - 0.35 * h.seat, t);
+                }
+            }
+            if (prop.holderId && /^(lipstick|sponge|tissue)$/.test(prop.kind) &&
+                /apply|applies|wipes?|lips/i.test(cut.action)) {
+                const h = poses.get(prop.holderId);
+                if (h) {
+                    const t = Math.sin(Math.PI * progress);
+                    pose.x = mix(pose.x, h.x + 0.21 * Math.sin(h.facing), t);
+                    pose.y = mix(pose.y, h.y + 0.21 * Math.cos(h.facing), t);
+                    pose.z = mix(pose.z, 1.37 - 0.35 * h.seat - 0.42 * h.ground, t);
+                }
+            }
+            if (prop.type !== "fixture" && !prop.attachPoint) {
+                for (const id of [prop.fromHolderId, prop.holderId]) {
+                    const actor = poses.get(id);
+                    if (!actor) continue;
+                    const distance = Math.hypot(actor.x - pose.x, actor.y - pose.y);
+                    if (distance > (prop.fromHolderId !== prop.holderId ? 1.08 : 0.84)) continue;
+                    const overhead = prop.kind === "shopping" && prop.state === "overhead";
+                    const z = prop.kind === "shopping" && !overhead ? pose.z + 0.45 :
+                        prop.kind === "bag" ? pose.z + 0.4 : pose.z - 0.024;
+                    if (!hands.has(id) || targets.has(prop.id) || prop.fromHolderId !== prop.holderId) {
+                        const side = overhead ? 0.15 : 0;
+                        hands.set(id, { x: pose.x + side * Math.cos(actor.facing),
+                            y: pose.y - side * Math.sin(actor.facing), z, overhead });
+                    }
+                }
+            }
+            propBlock(ctx, queue, view, prop, pose, progress);
+        }
+        for (const actor of cut.cast || []) {
+            if (!visibleAt(actor, progress)) continue;
+            const pose = poses.get(actor.id), point = eyePoint(actor);
+            if (point.depth < 0.24) continue;
+            const selected = targets.has(actor.id);
+            if (!selected) {
+                if (!insert && /^(two|medium|close|ots)$/.test(camera.mode) && point.depth < view.distance - 0.6) continue;
+                if (insert && Math.hypot(pose.x - insert.pose.x, pose.y - insert.pose.y) > 0.98) continue;
+                // A foreground extra must not obscure the intended face or hand.
+                if (heads.some(p => point.depth < p.depth - 0.08 && Math.abs(point.x - p.x) < point.scale * 0.42 &&
+                    point.y - p.y < point.scale * 0.21 && p.y - point.y < point.scale)) continue;
+                if (insert && point.depth < view.distance - 0.1 &&
+                    Math.abs(point.x - screen.width / 2) < point.scale * 0.27) continue;
+            }
+            const chair = pose.seat > 0 && !pose.ground ? chairs.find(({ pose: c }) =>
+                Math.hypot(pose.x - c.x, pose.y - c.y) < 0.36)?.prop : null;
+            const speaking = (cut.dialogue || []).some(line => line.speaker === actor.name && !line.offScreen);
+            let hand = hands.get(actor.id);
+            if (/reach|point/.test(pose.activity)) {
+                const target = insert || (!hand && placed.find(({ prop, pose: p }) =>
+                    ((prop.kind === "board" && /writ|board|판서/.test(cut.action)) ||
+                    (prop.kind === "bag" && prop.state === "open")) && Math.hypot(p.x - pose.x, p.y - pose.y) < 1.2));
+                if (target && !target.prop.holderId && Math.hypot(target.pose.x - pose.x, target.pose.y - pose.y) < 1.2) {
+                    const writing = target.prop.kind === "board";
+                    const offset = Math.sin(progress * Math.PI * 2);
+                    hand = { x: target.pose.x + (writing ? 0 : offset * 0.115),
+                        y: target.pose.y + (writing ? offset * 0.14 : -0.036),
+                        z: target.pose.z + (writing ? 0.62 + offset * 0.07 : target.prop.kind === "bag" ? 0.42 : 0.146) };
+                }
+            }
+            const smile = selected && /smil|grin|laugh|미소|웃/.test(cut.action || "");
+            const label = directedActor(ctx, queue, view, actor,
+                smile ? { ...pose, activity: pose.activity + " smile" } : pose, hand, chair, speaking);
+            if (!insert && (selected || speaking || camera.mode === "wide" || camera.mode === "group")) labels.push(label);
+        }
+        drawDepthFaces(ctx, queue, screen);
+        if (rainOn) rain(ctx, screen, finite(cut.start, 0) + finite(cut.duration, 1) * progress);
+        if (insert) {
+            const { prop } = insert;
+            const note = prop.screen && typeof prop.screen === "string" ? prop.label + " · " + prop.screen : prop.label;
+            if (note) labels.push({ point: { x: screen.width * 0.5, y: screen.height * 0.93 }, name: note, fill: "#e5b45a" });
+        }
+        drawLabels(ctx, labels.sort((a, b) => Number(b.speaking) - Number(a.speaking)), screen, true);
+    }
+
     function renderFrame(ctx, scene, cut, progress, screen) {
         const stage = {
             width: clamp(finite(scene?.stage?.width, 10), 4, 14),
             depth: clamp(finite(scene?.stage?.depth, 6), 3, 10),
             setting: scene?.stage?.setting,
+            directed: Boolean(scene?.stage?.directed),
+            rain: scene?.stage?.rain,
         };
         if (cut.blackout && progress >= finite(cut.blackoutAt, 0.72)) {
             ctx.fillStyle = "#000";
@@ -408,10 +1034,11 @@
         const queue = [];
         const actors = cut.cast || [];
         const poses = new Map(actors.map((actor) => [actor.id, actorPose(actor, cut, progress)]));
-        const props = (cut.props || []).filter((prop) => visibleAt(prop, progress));
-        const placedProps = props.map((prop) => ({ prop, pose: propPose(prop, poses, progress) }));
+        const props = (cut.props || []).filter((prop) =>
+            !(stage.directed && prop.kind === "phone" && prop.visible === false) && visibleAt(prop, progress));
+        const placedProps = props.map((prop) => ({ prop, pose: propPose(prop, poses, progress, stage.directed) }));
         const camera = cut.camera || {};
-        const insert = /insert|인서트/i.test(camera.framing)
+        const insert = camera.mode === "insert" || /insert|인서트/i.test(camera.framing)
             ? placedProps.find(({ prop }) => camera.subjectIds?.includes(prop.id)) : null;
         const propTarget = insert?.pose;
         const target = propTarget && camera.track !== false
@@ -419,6 +1046,7 @@
                 targetZ: finite(camera.targetZ, propTarget.z + (insert.prop.kind === "board" ? 0.65 : 0.12)) }
             : camera;
         const view = cameraView(target, stage, progress, screen);
+        if (stage.directed) return directedFrame(ctx, cut, stage, view, screen, poses, placedProps, insert, progress);
         drawStage(ctx, view, stage, screen);
         for (const { prop, pose } of placedProps) propBlock(ctx, queue, view, prop, pose, progress);
         const labels = actors.filter((actor) => visibleAt(actor, progress))
@@ -477,7 +1105,8 @@
             if (destroyed || !next) return;
             if (current !== next) {
                 const scene = scenes.get(next.sceneId);
-                sceneInfo.textContent = [scene?.title, next.number ? "컷 " + next.number : ""].filter(Boolean).join(" · ");
+                sceneInfo.textContent = [scene?.title, next.number ? "컷 " + next.number : "",
+                    scene?.stage?.directed ? next.camera?.framing : ""].filter(Boolean).join(" · ");
                 canvas.dataset.shot = next.id;
             }
             current = next;
@@ -499,5 +1128,15 @@
         };
     }
 
-    window.StudioPrevisPlayer = { mount };
+    function drawStill(canvas, scene, cut, progress = 0.66) {
+        const ctx = canvas.getContext("2d", { alpha: false });
+        if (!ctx || !cut || !canvas.width || !canvas.height) return;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        renderFrame(ctx, scene, cut, clamp(finite(progress, 0.66), 0, 1),
+            { width: canvas.width, height: canvas.height });
+        ctx.restore();
+    }
+
+    window.StudioPrevisPlayer = { mount, drawStill };
 })();

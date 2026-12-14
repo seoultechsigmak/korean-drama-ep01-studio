@@ -325,21 +325,6 @@
     return sentences.flatMap(sentence => splitLongSentence(sentence, maxActionTicks));
   }
 
-  function shotFor(entry, segment, firstInScene, continues, priorFrame) {
-    const sourceDirection = entry.direction || entry.action || '';
-    const physicalCue = /(?:사진|휴대폰|핸드폰|스마트폰|책상|편지|액자|소포|잡지|가방|컵|식판|기타|손|칠판)/u.test(sourceDirection);
-    const moveCue = /(?:들어|나가|나오|지나|일어|다가|앉|걷|뛰|문을 열|출입)/u.test(sourceDirection);
-    const responseCue = /(?:쳐다|바라|고개|눈길|눈을|웃|놀라|듣|끄덕|미소|대답)/u.test(sourceDirection);
-    const endQuestion = /[?？]\s*$/u.test(segment);
-    if (physicalCue) return { focus: 'prop', frame: '지문 속 손과 소품', camera: '소품 인서트 후보', cue: '원문에 지정된 소품이나 손동작이 보이는 시점' };
-    if (firstInScene || moveCue) return { focus: 'space', frame: '인물과 공간의 관계', camera: '관계가 보이는 전체숏 후보', cue: firstInScene ? '장면 전환과 첫 행동' : '원문에 지정된 이동이나 자세 전환' };
-    if (entry.actor?.outside) return { focus: 'offscreen', frame: '화면 밖 화자가 말을 건네는 상황', camera: '지문 속 상대 또는 환경을 확인한 뒤 결정', cue: '화면 밖 대사 시작' };
-    if (endQuestion || responseCue) return { focus: 'reaction', frame: endQuestion ? '질문을 건네는 관계' : '지문 속 시선이나 반응', camera: '화자와 청자의 관계를 읽을 수 있는 구도 후보', cue: endQuestion ? '질문의 어구가 끝나는 시점' : '원문의 시선이나 반응이 시작되는 시점' };
-    if (continues && priorFrame !== '말을 듣는 관계') return { focus: 'listener', frame: '말을 듣는 관계', camera: '청자 포함 구도 후보', cue: '같은 화자의 다음 문장 시작' };
-    if (entry.actor) return { focus: 'speaker', frame: entry.actor.name + '의 발화와 관계', camera: '대화 위치와 시선축을 확인한 뒤 결정', cue: '원문에 배정된 발화 시작' };
-    return { focus: 'action', frame: '지문에 지정된 행동', camera: '동작을 읽을 수 있는 구도 후보', cue: '원문에 적힌 다음 행동 시작' };
-  }
-
   function shotItem(scene, entry, number, ticks, start, shot, lines) {
     const content = entry.direction || entry.action || (entry.actor.name + '의 대사와 같은 공간의 관계를 유지한다.');
     return {
@@ -370,7 +355,8 @@
       const sameTurnNext = Boolean(entry.turnId && entry.turnId === scene.production[entryIndex + 1]?.turnId);
       segments.forEach((segment, index) => {
         const continuation = index > 0 || Boolean(entry.turnId && entry.turnId === previousEvent?.line_id && now === Math.round(previousEvent.end * 10));
-        const camera = shotFor(entry, segment, !shots.length, continuation, shots.at(-1)?.item.framing);
+        // This is a timing interval. The director decides whether it calls for a cut.
+        const camera = {frame:'대본 구간', camera:'', cue:'', focus:'action'};
         const lines = entry.speech ? [{
           id: eventId, speaker: entry.actor.name, speakers: entry.actor.names, text: entry.speech, display_text: segment,
           continues: continuation, continues_after: index < segments.length - 1 || sameTurnNext, off_screen: entry.actor.outside,
@@ -411,7 +397,9 @@
           words: tail.words + Number(splitTurn && !shot.sentenceEnd),
           cuts: tail.cuts + Number(splitTurn),
           groups: tail.groups + 1,
-          waste: tail.waste + (maxActionTicks - ticks) ** 2,
+          // Avoid breaking a held frame or a handover across generation groups.
+          waste: tail.waste + (maxActionTicks - ticks) ** 2 +
+            (shots[end]?.item.conti.same_camera ? maxActionTicks ** 2 : 0),
         };
         const current = best[start];
         if (!current || next.words < current.words ||
@@ -441,7 +429,7 @@
     return { url, filename, sha256, attachment_note, prompt_en };
   }
 
-  function promptReferences(scene, shots, number, previousId, assets) {
+  function promptReferences(scene, shots, number, previousId, assets, previsCuts) {
     const pending = (kind, label, role, status = 'pending_reference') => ({
       tag: '준비 중', kind, label, role, status, filename: '', url: null,
     });
@@ -453,8 +441,12 @@
       base.filename = previousId + '_채택본.mp4';
     }
     const speakers = [...new Set(shots.flatMap(shot => shot.item.conti.dialogue.flatMap(line => line.speakers)))];
-    const visible = [...new Set(shots.filter(shot => shot.focus !== 'prop').flatMap(shot => shot.item.conti.dialogue.filter(line => !line.off_screen).flatMap(line => line.speakers)))]
-      .filter(speaker => !/^(?:모두|다같이|학생들|사람들|나레이션|내레이션)$/u.test(speaker));
+    const visible = [...new Set(shots.flatMap(shot => {
+      const cut = previsCuts.get(shot.item.id);
+      const subjects = cut ? cut.cast.filter(a => (a.visible || a.fromVisible) &&
+        (cut.camera.subjectIds.includes(a.id) || (cut.camera.mode === 'wide' && a.visible))).map(a => a.name) : [];
+      return subjects.concat(shot.item.conti.dialogue.filter(l => !l.off_screen).flatMap(l => l.speakers));
+    }))].filter(speaker => !/^(?:모두|다같이|학생들|사람들|나레이션|내레이션)$/u.test(speaker));
     const location = assets?.locations?.[scene.shortTitle];
     const counters = { image: 0, audio: 0 };
     if (number === 1 && location) {
@@ -477,43 +469,18 @@
     ];
   }
 
-  const optics = {
-    prop: '29° detail on the scripted prop and contact',
-    space: '63° wide on the characters and their surroundings',
-    offscreen: '47° medium frame on the visible subject',
-    reaction: '47° medium framing on the scripted exchange',
-    listener: '47° medium framing with the established listener in view',
-    speaker: '47° medium on the scripted speaker',
-    action: '47° medium on the scripted action',
-  };
-
-  function actingNotes(shots) {
-    const notes = new Map();
-    for (let index = 0; index < shots.length - 1; index += 1) {
-      const question = shots[index].item.conti.dialogue[0];
-      const reply = shots[index + 1].item.conti.dialogue[0];
-      if (!question || !reply || question.off_screen || reply.off_screen || question.speaker === reply.speaker) continue;
-      if (!/[?？]["”’']?\s*$/u.test(question.display_text)) continue;
-      notes.set(shots[index].item.id, question.speaker + ' asks for the information in the spoken question. ' + reply.speaker + ' listens through its final word.');
-      notes.set(shots[index + 1].item.id, reply.speaker + ' takes the next scripted turn. ' + question.speaker + ' follows the words they receive.');
-    }
-    return notes;
+  const namesEN = {트랑:'Trang', 나디아:'Nadia', 아델:'Adele', 루카스:'Lucas', 장홍:'Zhang Hong', 시우:'Siu', 준영:'Jun-young', '김 선생님':'Teacher Kim'};
+  function endState(cut, position) {
+    const changes = cut.props.filter(p => p.type==='handheld' &&
+      (p.fromHolderId!==p.holderId || p.fromVisible!==p.visible || p.fromState!==p.state));
+    const states = changes.map(p=>{
+      const holder = cut.cast.find(a=>a.id===p.holderId);
+      return p.label + (holder?' with '+holder.name:p.visible?' in place':' out of sight')+(p.state?' ('+p.state+')':'');
+    });
+    return [position,...states].filter(Boolean).join(', ') || 'Maintain the established eyeline and positions';
   }
 
-  function previsPlacement(cut, opening) {
-    if (!cut || cut.focus === 'prop') return '';
-    const subjects = new Set(cut.camera.subjectIds || []);
-    return cut.cast.filter(actor => (!subjects.size || subjects.has(actor.id)) &&
-      (opening ? actor.fromVisible : actor.visible) !== false).map(actor => {
-      const x = opening ? actor.fromX : actor.x;
-      const y = opening ? actor.fromY : actor.y;
-      const side = x < 3.34 ? 'left' : x > 6.66 ? 'right' : 'center';
-      const depth = y < 2 ? 'foreground' : y > 4 ? 'background' : 'middle distance';
-      return actor.name + ' at ' + side + ' in the ' + depth;
-    }).join('; ');
-  }
-
-  function happyWanPrompt(scene, shots, references, notes, previsCuts, finish, leadOutTicks) {
+  function happyWanPrompt(scene, shots, references, previsCuts, finish, leadOutTicks) {
     let ticks = 0;
     const stages = shots.map(shot => {
       const start = (ticks / 10).toFixed(2);
@@ -522,66 +489,66 @@
     });
     const total = ((ticks + leadOutTicks) / 10).toFixed(2);
     const active = references.filter(reference => reference.status === 'ready' && reference.url);
+    const wardrobe = /다른 옷|가운|갈아입/.test(shots.map(s=>s.item.conti.content).join(' '));
     const activeLines = active.map(reference => reference.role === 'location'
       ? reference.tag + ' = ' + reference.label + ' — use only the layout and the permanent furniture. Follow the scripted time and weather.'
-      : reference.tag + ' = ' + reference.character
+      : reference.tag + ' = ' + reference.character + (Object.hasOwn(namesEN, reference.character) ? ' ('+namesEN[reference.character]+')' : '')
       + (reference.role === 'voice' ? ' — match the reference for voice timbre. Use the scripted words and timing.'
-        : ' — ' + (reference.prompt_en || 'match the reference for face, hair, and build. Follow any wardrobe changes given in the script.')));
+        : ' — ' + (wardrobe && reference.character==='트랑' ? 'match face, hair and proportions only. Use the scripted change of clothes for this scene.' : reference.prompt_en || 'match the reference for face, hair, and build. Follow any wardrobe changes given in the script.')));
     if (references[0].role === 'continuity') {
-      activeLines.unshift('@VIDEO1 = previous approved clip from the same scene. Continue from its final posture, eyelines, props and lighting. Do not repeat the previous audio or action.');
+      activeLines.unshift('@VIDEO1 = previous approved clip from the same scene, when attached. Continue from its final posture, eyelines, props and lighting. Do not repeat the previous audio or action.');
     }
     const first = stages[0];
-    const firstLine = first.item.conti.dialogue[0];
-    const opening = first.sourceAction && !closingBlack.test(first.sourceAction)
-      ? 'Open on this visible task: “' + first.sourceAction + '”.'
-      : firstLine && !firstLine.off_screen
-        ? 'Begin on ' + firstLine.speaker + ' in the scripted setting, at the start of the assigned speech.'
-        : 'Begin on the visible setting and its scripted occupants.';
-    const acting = stages.flatMap(stage => {
-      const note = notes.get(stage.item.id);
-      return note ? ['At ' + stage.start + '–' + stage.end + 's: ' + note] : [];
-    });
+    const continuity = references[0].role === 'continuity';
+    const opening = (continuity ? 'Original geography for orientation only. Do not reset to the start. ' : '') + first.previs.layout;
+    const carried = first.previs.props.filter(p=>p.fromVisible && p.fromHolderId)
+      .map(p => p.label+' with '+first.previs.cast.find(a=>a.id===p.fromHolderId)?.name);
+    const reset = continuity ? 'Continue at the current marks. ' + first.previs.cast.filter(a=>a.fromVisible)
+      .map(a=>a.name+' '+(a.fromPose==='ground'?'seated on the ground':a.fromPose)).concat(carried).join(', ')+'.' : '';
+    let shotNumber = 0;
     const action = stages.map((stage, index) => {
+      const cut = stage.previs, cam = cut.camera, positions = stage.item.conti.previs_blocking;
       const line = stage.item.conti.dialogue[0];
-      const voice = line && ('Spoken once by ' + line.speaker + (line.off_screen ? ', off screen' : '') + ': “' + line.display_text.trimEnd() + '”');
-      const fov = stage.previs?.camera?.fov;
-      const framing = fov ? optics[stage.focus].replace(/^\d+°/u, fov + '°') : optics[stage.focus];
-      const isLast = index === stages.length - 1;
-      const scriptedBlack = isLast && closingBlack.test(stage.sourceAction);
-      const heading = stage.start + '–' + (isLast ? total : stage.end) + 's — CUT ' + pad(index + 1) + ' — ' + framing + (index ? ' — HARD CUT' : '');
-      const from = previsPlacement(stage.previs, true);
-      const to = previsPlacement(stage.previs, false);
-      if (from || to) stage.item.conti.previs_blocking = { opening: from, closing: to };
+      const onCamera = line && cut.cast.some(a => line.speakers.includes(a.name) && cam.subjectIds.includes(a.id));
+      const voice = line && ('Spoken once by ' + line.speaker + (line.off_screen || !onCamera ? ', off screen' : '') +
+        ': “' + line.display_text.trimEnd() + '”');
+      const keep = cam.held && index>0;
+      if (!keep) shotNumber++;
+      const heading = stage.start + '–' + stage.end + 's — ' +
+        (keep ? 'CONTINUE ' : index ? 'HARD CUT to ' : '') + 'SHOT ' + pad(shotNumber) +
+        (keep ? ' · same frame' : ' · ' + cam.en + ', ' + cam.fov+'° horizontal FOV, yaw '+cam.yaw+'°, pitch '+cam.pitch+'° down');
+      const last = index===stages.length-1;
       return [
         heading,
-        index > 0 && from && 'Opening positions in the established space: ' + from + '.',
-        stage.sourceAction && (scriptedBlack ? 'Post-edit cue only, after the hold: ' : 'Scripted physical cue: ') + '“' + stage.sourceAction + '”.',
+        !keep && index>0 && positions.opening && 'Frame: '+positions.opening+'.',
+        cut.action,
         voice,
-        line?.continues && 'Keep the same voice and cadence through this fragment.',
-        scriptedBlack && 'Keep the image visible through the final hold. Place the scripted closing transition at the edit point immediately after it.',
-        isLast && stage.end + '–' + total + 's — FINAL HOLD. Lock the camera for the final second as directed below.',
-        'END STATE: ' + (to ? to + '. ' : '') + 'Retain the orientation and prop placement reached at ' + stage.end + 's.',
+        line?.continues && 'Carry the original cadence across the boundary.',
+        'END STATE: ' + endState(cut,positions.closing) + '.',
+        last && stage.end + '–' + total + 's — FINAL HOLD. Lock the camera through the last second.',
+        last && cut.blackout && 'Post-edit only, after the hold: add the scripted Trang’s Seoul Soul logo and cut to black.',
+        last && !cut.blackout && closingBlack.test(stage.sourceAction) && 'Post-edit only: cut to black after the hold.',
       ].filter(Boolean).join('\n');
     });
     const location = scene.sourceHeading
       ? 'Use this location and time from the script: “' + scene.shortTitle + '”.'
       : 'Set the action in the space established by the scripted cues.';
-    const format = stages.length === 1
+    const format = shotNumber === 1
       ? 'One continuous shot, ' + total + 's. Hold the framing through the full interval.'
-      : 'Timed multishot, ' + total + 's total. HARD CUT at the listed boundaries and hold the framing within each stage.';
+      : 'Timed multishot, ' + total + 's total. Cut only where HARD CUT is marked. CONTINUE keeps the same take.';
     const speech = stages.some(stage => stage.item.conti.dialogue.length);
     const blocks = [
       ['Happy Wan · 16:9 · 1080p · Audio ON · ' + total + 's'],
       ['SCENE CONTEXT', scene.id.split('-S')[0].slice(1) + '화 · ' + scene.title, location,
         ...(scene.blockingNotes || [])],
       activeLines.length && ['ACTIVE REFERENCES', ...activeLines],
-      ['FIRST FRAME / BLOCKING', opening,
+      ['FIRST FRAME / BLOCKING', opening, reset,
         first.item.conti.previs_blocking?.opening && 'Opening positions in the established space: ' +
           first.item.conti.previs_blocking.opening + '.'].filter(Boolean),
       ['FORMAT MODE', format],
       ['OPTICS', 'Use the field of view specified at each timestamp.'],
-      ['CAMERA', 'Hold the stage framing and focus through each interval. Establish the screen axis from the scripted positions.'],
-      acting.length && ['ACTING TASK', ...acting, 'Eyes stay engaged in the scripted exchange. Keep breathing and blinking natural.'],
+      ['CAMERA', 'Use the first room axis as zero. Positive yaw places the camera to its right. Preserve eyelines, furniture and direction of travel.'],
+      ['ACTING TASK', 'Let the listener react to the cue as it lands. Only the visible speaker articulates the line. Keep breathing and blinking natural.'],
       ['ACTION', action.join('\n\n')],
       ['AUDIO', speech ? 'Speak only the lines marked “Spoken once”. Treat every other cue as silent direction.' : 'No spoken lines in this group.'],
       ['STYLE', 'Naturalistic live-action drama. Real-time movement.'],
@@ -595,7 +562,6 @@
 
   function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxActionTicks) {
     const groups = [];
-    const notes = actingNotes(shots);
     const batches = planBatches(shots, maxActionTicks);
     let start = 0;
     while (start < shots.length) {
@@ -603,9 +569,9 @@
       const segment = shots.slice(start, end);
       const batch = groups.length + 1;
       const id = scene.id + '-G' + pad(batch);
-      const references = promptReferences(scene, segment, batch, groups.at(-1)?.id, assets);
+      const references = promptReferences(scene, segment, batch, groups.at(-1)?.id, assets, previsCuts);
       const ticks = segment.reduce((sum, shot) => sum + shot.ticks, 0);
-      const text = happyWanPrompt(scene, segment, references, notes, previsCuts, finish, leadOutTicks);
+      const text = happyWanPrompt(scene, segment, references, previsCuts, finish, leadOutTicks);
       groups.push({
         id, scene_id: scene.id, scene_title: scene.title,
         display_name: 'S#' + scene.scene_number + ' · 생성 초안 ' + batch,
@@ -685,10 +651,16 @@
       source_files: sourceName ? [{ label: '업로드 원본 대본', path: sourceName }] : [],
       audio_events: audioEvents, external_generation_verified: false,
     };
-    const previs = root.StudioPrevisPlan?.build(data);
+    const director = root.StudioPrevisPlan ?? (typeof module === 'object' && module.exports ? require('./studio-previs-plan.js') : null);
+    if (!director) throw new Error('프리비즈 연출 파일을 불러오지 못했습니다. 새로고침해 주세요.');
+    const previs = director.build(data);
     const previsCuts = new Map((previs?.cuts || []).map(cut => [cut.id, cut]));
     data.previs_plan = previs || null;
-    data.previs_note = previs ? '대본 기반 블록 프리비즈 · 배치와 움직임 초안' : '대본을 기준으로 추정한 컷 시간과 무음 타이밍';
+    const designed = previs.scenes.filter(s => s.authored).length;
+    data.previs_note = (designed ? '씬별 연출 설계 '+designed+'개 · ' : '') +
+      (designed<previs.scenes.length?'자동 배치 초안 '+(previs.scenes.length-designed)+'개 · ':'') +
+      '무음 블록 프리비즈 · ‘유지’는 같은 구도에서 연속 재생됩니다.';
+    data.prompt_note = '콘티와 같은 배치와 화각입니다. 요청 복사는 외부 힉스필드 스킬에 전달할 문구만 복사합니다.';
     data.team_prompt_groups = scenePlans.flatMap(plan => promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, maxActionTicks));
     return { number: episode, title: episodeTitle, data };
   }
