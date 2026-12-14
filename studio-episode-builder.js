@@ -1,7 +1,6 @@
 (function (root) {
   'use strict';
 
-  const MAX_GENERATION_TICKS = 300;
   const pad = number => String(number).padStart(2, '0');
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const escapeHTML = text => text.replace(/[&<>"']/g, character => entities[character]);
@@ -15,7 +14,7 @@
   const stageOnly = /^(?:\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|\*[^*]+\*)[\s.!?。]*$/u;
   const wordDuration = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu;
   const stop = /[.!?。！？…]+(?:["'”’」』])?(?=\s|$)/gu;
-  const closingBlack = /(?:암전(?:된다|한다|으로 끝난다)?|블랙아웃|\b(?:fade (?:to black|out)|cut to black))[\s.!。…]*$/iu;
+  const closingBlack = /(?:화면이 꺼진다|암전(?:된다|한다|으로 끝난다)?|블랙아웃|\b(?:fade (?:to black|out)|cut to black))[\s.!。…]*$/iu;
   const offScreen = /\s*\((?:off|o\.?s\.?|v\.?o\.?|e|n|na|나레이션|내레이션|화면\s*밖|화면\s*외|목소리)\)\s*$/iu;
 
   function cleanHeading(text) {
@@ -100,13 +99,18 @@
     const source = text.trim();
     const leading = source.match(/^(?:\([^()]*\)|（[^（）]*）|\[[^\[\]]*\])\s*/u);
     const direction = leading?.[0].trim() || '';
-    const speech = source.slice(leading?.[0].length || 0);
+    const cues = [direction];
+    const speech = source.slice(leading?.[0].length || 0).replace(/[（(]([^()（）]+)[）)]/gu, (match, inner) => {
+      if (!/[가-힣]/u.test(inner)) return /[가-힣][(（]/u.test(source) && /^[a-z ]+$/iu.test(inner) ? '' : match;
+      cues.push(match);
+      return ' ';
+    }).replace(/ {2,}/gu, ' ').trim();
     if (/^[\s?？!！.…。]+$/u.test(speech)) return { speech: '', direction: source };
-    return { speech, direction };
+    return { speech, direction: cues.filter(Boolean).join(' ') };
   }
 
   function isNarrative(text, known) {
-    if (stageOnly.test(text) || /^(?:컷\s*\d|CUT\s*\d|(?:FADE|DISSOLVE|CUT TO)\b)/iu.test(text)) return true;
+    if (/^[가-힣]+[이가은는]\s.+(?:려 하자|려고 하자|고 나서|는 순간)[,.]?$/u.test(text) || stageOnly.test(text) || /^(?:컷\s*\d|CUT\s*\d|(?:FADE|DISSOLVE|CUT TO)\b)/iu.test(text)) return true;
     if (/^(?:저|나|우리|너|제|내|아니|그래)[\s,.!]/u.test(text)) return false;
     const startsWithName = [...known].some(name => text.startsWith(name));
     const namedSubject = [...known].some(name => text.startsWith(name) && /^[이가은는과와]\s/u.test(text.slice(name.length)));
@@ -175,8 +179,8 @@
         return;
       }
       if (source.footnote) {
-        notes.push(trimmed);
-        adjacent = false;
+        const anchor = Number.isInteger(source.anchor) ? 'P' + String(source.anchor + 1).padStart(3, '0') + ' · ' : '';
+        notes.push(anchor + trimmed);
         return;
       }
       const heading = cleanHeading(trimmed);
@@ -384,20 +388,40 @@
     return { shots, events, end: now };
   }
 
-  function batchEnd(shots, start, maxActionTicks) {
-    let ticks = 0;
-    let turnEnd = 0;
-    let sentenceEnd = 0;
-    let split = start;
-    while (split < shots.length && ticks + shots[split].ticks <= maxActionTicks) {
-      const current = shots[split];
-      ticks += current.ticks;
-      split += 1;
-      if (!current.turnId || current.turnId !== shots[split]?.turnId) turnEnd = split;
-      if (current.sentenceEnd) sentenceEnd = split;
+  // Pick the fewest possible groups without breaking turns, then balance
+  // their lengths so a short tail does not need its own generation.
+  function planBatches(shots, maxActionTicks) {
+    const best = [];
+    best[shots.length] = { cuts: 0, words: 0, groups: 0, waste: 0 };
+    for (let start = shots.length - 1; start >= 0; start--) {
+      let ticks = 0;
+      const voices = new Set();
+      for (let end = start + 1; end <= shots.length; end++) {
+        const shot = shots[end - 1];
+        ticks += shot.ticks;
+        if (ticks > maxActionTicks) break;
+        for (const line of shot.item.conti.dialogue) {
+          for (const speaker of line.speakers) voices.add(speaker);
+        }
+        if (voices.size > 10 && end > start + 1) break;
+        const tail = best[end];
+        const splitTurn = Boolean(shot.turnId && shot.turnId === shots[end]?.turnId);
+        const next = {
+          end,
+          words: tail.words + Number(splitTurn && !shot.sentenceEnd),
+          cuts: tail.cuts + Number(splitTurn),
+          groups: tail.groups + 1,
+          waste: tail.waste + (maxActionTicks - ticks) ** 2,
+        };
+        const current = best[start];
+        if (!current || next.words < current.words ||
+            (next.words === current.words && (next.cuts < current.cuts ||
+            (next.cuts === current.cuts && (next.groups < current.groups ||
+            (next.groups === current.groups && next.waste < current.waste)))))) best[start] = next;
+      }
+      if (!best[start]) throw new Error('마지막 1초를 포함해 45초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     }
-    if (split === start) throw new Error('마지막 정지 시간을 포함하여 30초 안에 들어오는 생성 묶음을 만들 수 없습니다.');
-    return split === shots.length ? split : turnEnd || sentenceEnd || split;
+    return best;
   }
 
   function approvedReference(catalog, name, kind) {
@@ -423,13 +447,22 @@
     const base = number === 1
       ? pending('image', scene.shortTitle + ' · 장소 구조·배치 참조', 'location')
       : { ...pending('video', '같은 씬 직전 묶음의 생성 영상', 'continuity', 'pending_generation'), depends_on_group: previousId };
+    if (previousId) {
+      base.tag = '@VIDEO1';
+      base.filename = previousId + '_채택본.mp4';
+    }
     const speakers = [...new Set(shots.flatMap(shot => shot.item.conti.dialogue.flatMap(line => line.speakers)))];
     const visible = [...new Set(shots.filter(shot => shot.focus !== 'prop').flatMap(shot => shot.item.conti.dialogue.filter(line => !line.off_screen).flatMap(line => line.speakers)))]
       .filter(speaker => !/^(?:모두|다같이|학생들|사람들|나레이션|내레이션)$/u.test(speaker));
+    const location = assets?.locations?.[scene.shortTitle];
     const counters = { image: 0, audio: 0 };
+    if (number === 1 && location) {
+      Object.assign(base, { tag: '@IMAGE1', status: 'ready', url: location.url, filename: location.filename });
+      counters.image++;
+    }
     const characterRef = (speaker, kind, role, description, catalog) => {
       const approved = approvedReference(catalog, speaker, kind);
-      const tag = kind === 'image' ? '@Image ' : '@Audio ';
+      const tag = kind === 'image' ? '@IMAGE' : '@AUDIO';
       return {
         ...pending(kind, speaker + ' ' + description, role),
         character: speaker,
@@ -479,7 +512,7 @@
     }).join('; ');
   }
 
-  function seedancePrompt(scene, shots, references, notes, previsCuts, finish, leadOutTicks) {
+  function happyWanPrompt(scene, shots, references, notes, previsCuts, finish, leadOutTicks) {
     let ticks = 0;
     const stages = shots.map(shot => {
       const start = (ticks / 10).toFixed(2);
@@ -488,13 +521,18 @@
     });
     const total = ((ticks + leadOutTicks) / 10).toFixed(2);
     const active = references.filter(reference => reference.status === 'ready' && reference.url);
-    const activeLines = active.map(reference => reference.tag + ' = ' + reference.character
+    const activeLines = active.map(reference => reference.role === 'location'
+      ? reference.tag + ' = ' + reference.label + ' — use only the layout and the permanent furniture. Follow the scripted time and weather.'
+      : reference.tag + ' = ' + reference.character
       + (reference.role === 'voice' ? ' — match the reference for voice timbre. Use the scripted words and timing.'
         : ' — match the reference for face, hair, and build. Follow any wardrobe changes given in the script.'));
+    if (references[0].role === 'continuity') {
+      activeLines.unshift('@VIDEO1 = previous approved clip from the same scene. Continue from its final posture, eyelines, props and lighting. Do not repeat the previous audio or action.');
+    }
     const first = stages[0];
     const firstLine = first.item.conti.dialogue[0];
-    const opening = first.sourceAction
-      ? 'Open on the script’s first visible task: “' + first.sourceAction + '”.'
+    const opening = first.sourceAction && !closingBlack.test(first.sourceAction)
+      ? 'Open on this visible task: “' + first.sourceAction + '”.'
       : firstLine && !firstLine.off_screen
         ? 'Begin on ' + firstLine.speaker + ' in the scripted setting, at the start of the assigned speech.'
         : 'Begin on the visible setting and its scripted occupants.';
@@ -516,11 +554,11 @@
       return [
         heading,
         index > 0 && from && 'Opening positions in the established space: ' + from + '.',
-        stage.sourceAction && 'Scripted physical cue: “' + stage.sourceAction + '”.',
+        stage.sourceAction && (scriptedBlack ? 'Post-edit cue only, after the hold: ' : 'Scripted physical cue: ') + '“' + stage.sourceAction + '”.',
         voice,
         line?.continues && 'Keep the same voice and cadence through this fragment.',
         scriptedBlack && 'Keep the image visible through the final hold. Place the scripted closing transition at the edit point immediately after it.',
-        isLast && finish.englishHold({ from: stage.end, to: total }),
+        isLast && stage.end + '–' + total + 's — FINAL HOLD. Lock the camera for the final second as directed below.',
         'END STATE: ' + (to ? to + '. ' : '') + 'Retain the orientation and prop placement reached at ' + stage.end + 's.',
       ].filter(Boolean).join('\n');
     });
@@ -532,7 +570,9 @@
       : 'Timed multishot, ' + total + 's total. HARD CUT at the listed boundaries and hold the framing within each stage.';
     const speech = stages.some(stage => stage.item.conti.dialogue.length);
     const blocks = [
-      ['SCENE CONTEXT', location],
+      ['Happy Wan · 16:9 · 1080p · Audio ON · ' + total + 's'],
+      ['SCENE CONTEXT', scene.id.split('-S')[0].slice(1) + '화 · ' + scene.title, location,
+        ...(scene.blockingNotes || [])],
       activeLines.length && ['ACTIVE REFERENCES', ...activeLines],
       ['FIRST FRAME / BLOCKING', opening,
         first.item.conti.previs_blocking?.opening && 'Opening positions in the established space: ' +
@@ -542,28 +582,29 @@
       ['CAMERA', 'Hold the stage framing and focus through each interval. Establish the screen axis from the scripted positions.'],
       acting.length && ['ACTING TASK', ...acting, 'Eyes stay engaged in the scripted exchange. Keep breathing and blinking natural.'],
       ['ACTION', action.join('\n\n')],
-      ['AUDIO', finish.englishAudio({ hasDialogue: speech })],
+      ['AUDIO', speech ? 'Speak only the lines marked “Spoken once”. Treat every other cue as silent direction.' : 'No spoken lines in this group.'],
       ['STYLE', 'Naturalistic live-action drama. Real-time movement.'],
       ['POSITIVE LOCKS',
         'Maintain the established screen direction, people, prop positions, and light across cuts.',
         'Keep the original scripted action and dialogue order.',
       ],
     ];
-    return blocks.filter(Boolean).map(block => block.join('\n')).join('\n\n') + '\n';
+    return blocks.filter(Boolean).map(block => block.join('\n')).join('\n\n') + '\n\n' + finish.instructions + '\n';
   }
 
   function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxActionTicks) {
     const groups = [];
     const notes = actingNotes(shots);
+    const batches = planBatches(shots, maxActionTicks);
     let start = 0;
     while (start < shots.length) {
-      const end = batchEnd(shots, start, maxActionTicks);
+      const end = batches[start].end;
       const segment = shots.slice(start, end);
       const batch = groups.length + 1;
       const id = scene.id + '-G' + pad(batch);
       const references = promptReferences(scene, segment, batch, groups.at(-1)?.id, assets);
       const ticks = segment.reduce((sum, shot) => sum + shot.ticks, 0);
-      const text = seedancePrompt(scene, segment, references, notes, previsCuts, finish, leadOutTicks);
+      const text = happyWanPrompt(scene, segment, references, notes, previsCuts, finish, leadOutTicks);
       groups.push({
         id, scene_id: scene.id, scene_title: scene.title,
         display_name: 'S#' + scene.scene_number + ' · 생성 초안 ' + batch,
@@ -574,7 +615,7 @@
         audio_event_ids: [...new Set(segment.map(shot => shot.eventId).filter(Boolean))],
         source_paragraph_ids: [...new Set(segment.flatMap(shot => shot.item.conti.source_paragraphs))],
         status: 'draft', generation_status: 'not_generated', dialogue_layout: 'spoken_spans_per_cut',
-        requires_previous_generated_video: batch > 1, within_design_target_30_seconds: true,
+        requires_previous_generated_video: batch > 1, within_design_target_45_seconds: true,
       });
       start = end;
     }
@@ -582,17 +623,29 @@
   }
 
   function build({ number, title, filename, paragraphs, assets }) {
-    const episode = Number(number);
-    if (!Number.isInteger(episode) || episode < 4 || episode > 15) throw new Error('대본 업로드는 4화부터 15화까지 가능합니다.');
+    const episode = number;
+    if (!root.StudioEpisodes.validEpisode(episode)) throw new Error('과와 회차를 2-3 형식으로 입력해 주세요.');
     if (!Array.isArray(paragraphs) || !paragraphs.length) throw new Error('읽을 수 있는 대본 문단이 없습니다.');
     const finish = root.StudioPromptFinish ?? (typeof module === 'object' && module.exports
       ? require('./studio-prompt-finish.js') : null);
     if (!finish) throw new Error('프롬프트 음향·마지막 정지 규칙을 불러오지 못했습니다.');
     const leadOutTicks = Math.round(finish.holdSeconds * 10);
-    const maxActionTicks = MAX_GENERATION_TICKS - leadOutTicks;
+    const maxActionTicks = finish.maxSeconds * 10 - leadOutTicks;
     const prefix = 'E' + pad(episode);
     const sourceName = String(filename ?? '').trim();
     const parsed = parseParagraphs(prefix, paragraphs, sourceName);
+    // Preserve staging instructions from the production memos of the approved lessons.
+    for (const scene of parsed.scenes) {
+      if (scene.shortTitle === '도서관 앞 / 저녁' && scene.rows.some(r => r.raw.includes('우산 하나'))) {
+        scene.blockingNotes = ['Keep the rain visible beyond the library entrance. As they leave, 트랑 and 시우 share one umbrella. Follow the scripted reveal of the umbrella.'];
+      }
+      if (scene.shortTitle === '과기대 근처 카페 / 낮' && parsed.notes.some(n => n.includes('아델과 루카스와 좀 떨어져'))) {
+        scene.blockingNotes = ['Keep the students at their own table. The separate table and chair they point to are across the café, beyond arm’s reach. Place the unattended laptop near the restroom, away from 아델 and 루카스.'];
+      }
+      if (scene.shortTitle.startsWith('에필로그') && parsed.notes.some(n => n.includes('멀리 있는 가방'))) {
+        scene.blockingNotes = ['Outside the library, 트랑 and 나디아 sit side by side in the selfie frame. Keep 나디아’s bag on a distant chair in sight. 트랑 points across to it on the scripted cue.'];
+      }
+    }
     const episodeTitle = String(title ?? '').trim() || parsed.detectedTitle;
     const items = [];
     const scriptScenes = [];
@@ -627,7 +680,7 @@
       },
       prompt_candidates: [], episode_duration: runningTime / 10,
       full_movie: null, act_movies: [], scene_movies: [],
-      prompt_note: 'Seedance 2.5 연출 초안입니다. 영문 지시와 원문 대사로 구성됩니다. 생성 전 컷 구도와 참조 파일을 확인하세요.',
+      prompt_note: 'Happy Wan · 최대 45초 · 마지막 컷 1초 포함. 원문 대사와 한국어 마무리 지시를 포함합니다. 생성 전 컷 구도와 참조 파일을 확인하세요.',
       source_files: sourceName ? [{ label: '업로드 원본 대본', path: sourceName }] : [],
       audio_events: audioEvents, external_generation_verified: false,
     };

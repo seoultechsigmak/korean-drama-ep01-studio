@@ -73,7 +73,7 @@
             };
             if (role) file.roles.add(roles[role] || role);
             for (const number of episodes || []) {
-                if (Number.isInteger(number) && number > 0) file.episodes.add(number);
+                if (globalThis.StudioEpisodes.validEpisode(number)) file.episodes.add(number);
             }
             for (const term of [label, filename, asset.basename, character, ...aliases]) {
                 if (typeof term === "string" && term) file.aliases.add(term);
@@ -81,7 +81,7 @@
             byAsset.set(key, file);
         }
         return [...byAsset.values()].map((file) => {
-            const episodeList = [...file.episodes].sort((left, right) => left - right);
+            const episodeList = [...file.episodes].sort(globalThis.StudioEpisodes.compareEpisodes);
             const terms = [file.label, file.filename, kinds[file.kind], ...file.roles, ...file.aliases,
                 ...episodeList.map((number) => number + "화")];
             return { ...file, episodes: episodeList, search: searchable(terms.join(" ")) };
@@ -161,7 +161,7 @@
         function render() {
             pausePlayers();
             const query = searchable(input.value.trim()).split(/\s+/).filter(Boolean);
-            const episode = Number(episodeSelect.value);
+            const episode = episodeSelect.value;
             const filtered = assets.filter((asset) =>
                 (kind === "all" || asset.kind === kind) &&
                 (!episode || asset.episodes.includes(episode)) &&
@@ -195,8 +195,8 @@
             if (dialog.open) return;
             beforeOpen?.();
             assets = catalog(files());
-            const episode = Number(selectedEpisode?.());
-            const numbers = [...new Set(assets.flatMap((asset) => asset.episodes))].sort((left, right) => left - right);
+            const episode = selectedEpisode?.();
+            const numbers = [...new Set(assets.flatMap((asset) => asset.episodes))].sort(globalThis.StudioEpisodes.compareEpisodes);
             episodeSelect.replaceChildren(new Option("모든 회차", ""), ...numbers.map((number) =>
                 new Option(number + "화" + (number === episode ? " · 현재" : ""), String(number))));
             input.value = "";

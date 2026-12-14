@@ -6,8 +6,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "김 선생님"
   },
@@ -18,8 +21,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "나디아"
   },
@@ -30,8 +36,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "루카스"
   },
@@ -42,7 +51,8 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2
+      "1-1",
+      "1-2"
     ],
     "character": "미오"
   },
@@ -53,8 +63,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "시우"
   },
@@ -65,8 +78,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "아델"
   },
@@ -77,8 +93,10 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      1,
-      2
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2"
     ],
     "character": "장홍"
   },
@@ -89,7 +107,8 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      3
+      "1-1",
+      "2-3"
     ],
     "character": "정 선생님"
   },
@@ -100,8 +119,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "준영"
   },
@@ -112,7 +134,7 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      1
+      "1-1"
     ],
     "character": "트랑 엄마"
   },
@@ -123,8 +145,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "character",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "트랑"
   },
@@ -167,7 +192,7 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2
+      "1-2"
     ]
   },
   {
@@ -177,7 +202,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2
+      "1-2",
+      "2-2"
+    ],
+    "sceneTitles": [
+      "붕어방 근처 잔디밭 / 낮"
     ]
   },
   {
@@ -187,13 +216,17 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2,
-      3
+      "1-2",
+      "2-1",
+      "2-3"
     ],
     "aliases": [
       "과기대 기숙사 방 · 밤 · 장소 참조",
       "과기대 기숙사 방 · 아침 · 장소 참조",
       "생활관 방 · 밤 브이로그 장소 레퍼런스 시트"
+    ],
+    "sceneTitles": [
+      "과기대 생활관(트랑&나디아의 방) / 낮"
     ]
   },
   {
@@ -203,7 +236,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2
+      "1-2",
+      "2-1"
+    ],
+    "sceneTitles": [
+      "과기대 근처 카페 / 낮"
     ]
   },
   {
@@ -213,7 +250,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2
+      "1-2",
+      "2-1"
+    ],
+    "sceneTitles": [
+      "과기대 학생 식당 / 낮"
     ]
   },
   {
@@ -223,7 +264,7 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2
+      "1-2"
     ]
   },
   {
@@ -233,11 +274,15 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      2,
-      3
+      "1-2",
+      "2-2",
+      "2-3"
     ],
     "aliases": [
       "과기대 국제교류처 한국어 강의실 · 낮 · 장소 참조"
+    ],
+    "sceneTitles": [
+      "과기대 국제교류처 강의실 / 낮"
     ]
   },
   {
@@ -247,8 +292,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "김 선생님"
   },
@@ -259,8 +307,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "나디아"
   },
@@ -271,8 +322,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "루카스"
   },
@@ -283,7 +337,8 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2
+      "1-1",
+      "1-2"
     ],
     "character": "미오"
   },
@@ -294,8 +349,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "시우"
   },
@@ -306,8 +364,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "아델"
   },
@@ -318,7 +379,10 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2"
     ],
     "character": "장홍"
   },
@@ -328,7 +392,10 @@ globalThis.StudioReferenceLibrary = [
     "label": "정 선생님 음성",
     "kind": "audio",
     "role": "voice",
-    "episodes": [],
+    "episodes": [
+      "1-1",
+      "2-3"
+    ],
     "character": "정 선생님"
   },
   {
@@ -338,8 +405,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "준영"
   },
@@ -349,7 +419,9 @@ globalThis.StudioReferenceLibrary = [
     "label": "트랑 엄마 음성",
     "kind": "audio",
     "role": "voice",
-    "episodes": [],
+    "episodes": [
+      "1-1"
+    ],
     "character": "트랑 엄마"
   },
   {
@@ -359,8 +431,11 @@ globalThis.StudioReferenceLibrary = [
     "kind": "audio",
     "role": "voice",
     "episodes": [
-      2,
-      3
+      "1-1",
+      "1-2",
+      "2-1",
+      "2-2",
+      "2-3"
     ],
     "character": "트랑"
   }

@@ -11,7 +11,8 @@
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const emptyManifest = () => ({ version: 1, episodes: {} });
-  const validEpisode = n => Number.isInteger(n) && n >= 4 && n <= 15;
+  const validEpisode = n => typeof n === "string" && /^[1-9]\d{0,2}-[1-9]\d{0,2}$/.test(n);
+  const compareEpisodes = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
   function sourceOf(value) {
     if (!value || !validEpisode(value.number) || typeof value.title !== "string" ||
@@ -83,6 +84,17 @@
       if (!response.ok) throw new Error("공개 회차 목록을 불러오지 못했습니다.");
       shared = parseManifest(await response.json());
       return shared;
+    }
+
+    function draftNumbers() {
+      const numbers = [];
+      try {
+        for (let i = 0; i < (storage?.length || 0); i++) {
+          const key = storage.key(i);
+          if (key?.startsWith(storagePrefix)) numbers.push(key.slice(storagePrefix.length));
+        }
+      } catch {}
+      return numbers.filter(validEpisode);
     }
 
     function readDraft(number) {
@@ -160,9 +172,9 @@
       throw new Error("다른 저장이 진행 중입니다. 잠시 후 다시 공개해 주세요.");
     }
 
-    return { loadShared, readDraft, saveDraft, forgetDraft, publish,
+    return { loadShared, draftNumbers, readDraft, saveDraft, forgetDraft, publish,
       sharedEpisode: number => shared.episodes[number] || null };
   }
 
-  globalThis.StudioEpisodes = { create, sourceOf, validEpisode };
+  globalThis.StudioEpisodes = { create, sourceOf, validEpisode, compareEpisodes };
 })();

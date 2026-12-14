@@ -186,7 +186,7 @@
 
 #studio-intake #intake-episodes {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
     gap: 1px;
     margin: 0;
     padding: 0;

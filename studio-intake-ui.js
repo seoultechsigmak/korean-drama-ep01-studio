@@ -1,9 +1,7 @@
 (() => {
     "use strict";
 
-    const firstEpisode = 4;
-    const lastEpisode = 15;
-    const episodeNumbers = Array.from({ length: lastEpisode }, (_, index) => index + 1);
+    const validEpisode = globalThis.StudioEpisodes.validEpisode;
     const supportedFile = /\.(hwp|hwpx|txt|md|markdown)$/i;
 
     const template = /* html */ `
@@ -11,7 +9,7 @@
             <div class="intake-heading">
                 <div>
                     <h2 id="intake-title">대본 등록</h2>
-                    <p>대본을 읽어 씬, 콘티, 컷 타이밍, 프롬프트 초안을 만듭니다.</p>
+                    <p>대본을 읽어 씬, 콘티, 블록 프리비즈와 Happy Wan 프롬프트를 만듭니다. 한 묶음은 마지막 1초를 포함해 최대 45초입니다.</p>
                 </div>
                 <button class="intake-close" type="button" data-close-intake aria-label="대본 등록 닫기">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -22,7 +20,7 @@
                     <form id="intake-form">
                         <div class="intake-fields">
                             <label for="intake-episode">회차
-                                <select id="intake-episode" aria-describedby="intake-episode-note" required></select>
+                                <input type="text" id="intake-episode" placeholder="예: 3-1" maxlength="7" pattern="[1-9][0-9]{0,2}-[1-9][0-9]{0,2}" title="과-회차 형식으로 입력하세요. 예: 3-1" aria-describedby="intake-episode-note" required>
                             </label>
                             <label for="intake-name">회차 제목 <span>선택</span>
                                 <input id="intake-name" type="text" maxlength="120" placeholder="비워 두면 대본에서 가져옵니다">
@@ -92,7 +90,7 @@
                 <section class="intake-overview" aria-labelledby="intake-overview-title">
                     <h3 id="intake-overview-title">회차 현황</h3>
                     <ol id="intake-episodes"></ol>
-                    <p class="intake-hint">1–3화는 기존 제작실을 사용합니다.</p>
+                    <p class="intake-hint">새 회차는 과-회차 형식으로 입력하세요. 등록된 회차를 누르면 그 회차를 수정할 수 있습니다.</p>
                 </section>
             </div>
         </dialog>`;
@@ -128,7 +126,7 @@
         let publicSaved = false;
         let busy = "";
 
-        const getEpisodes = () => new Map(episodes().map((entry) => [Number(entry.number), entry]));
+        const getEpisodes = () => new Map(episodes().map((entry) => [entry.number, entry]));
         const isPublished = (entry) => entry?.published ?? Boolean(entry?.ready && !entry?.draft);
         function makeNode(tag, contents) {
             const node = document.createElement(tag);
@@ -136,36 +134,30 @@
             return node;
         }
 
-        for (const number of episodeNumbers.slice(firstEpisode - 1)) {
-            const option = makeNode("option", number + "화");
-            option.value = String(number);
-            episode.append(option);
-        }
-
         function renderOverview() {
             const snapshot = getEpisodes();
             const grid = element("intake-episodes");
             const focused = document.activeElement?.dataset.intakeEpisode;
             grid.replaceChildren();
-            for (const number of episodeNumbers) {
+            for (const number of snapshot.keys()) {
                 const entry = snapshot.get(number);
                 const published = isPublished(entry);
-                const label = number < firstEpisode ? "기존 제작실" : entry?.publishing ? "배포 대기"
+                const label = entry?.publishing ? "배포 대기"
                     : published && entry.draft ? "공개·로컬" : published ? "공개"
                     : entry?.draft ? "로컬 저장" : entry?.preview ? "미리보기" : "미등록";
                 const cell = document.createElement("li");
-                const tile = document.createElement(number < firstEpisode ? "div" : "button");
+                const tile = document.createElement("button");
                 tile.className = "intake-episode-tile";
-                tile.append(makeNode("span", String(number).padStart(2, "0")), makeNode("small", label));
+                tile.append(makeNode("span", number + "화"), makeNode("small", label));
                 tile.title = [number + "화", entry?.title, label].filter(Boolean).join(" · ");
-                if (number >= firstEpisode) {
+                {
                     tile.type = "button";
                     tile.disabled = Boolean(busy);
                     tile.dataset.intakeEpisode = String(number);
                     tile.setAttribute("aria-label", tile.title);
-                    tile.setAttribute("aria-pressed", String(Number(episode.value) === number));
+                    tile.setAttribute("aria-pressed", String(episode.value === number));
                     tile.addEventListener("click", () => {
-                        if (Number(episode.value) === number) return;
+                        if (episode.value === number) return;
                         episode.value = String(number);
                         changeEpisode();
                     });
@@ -174,8 +166,9 @@
                 grid.append(cell);
             }
             if (focused && !busy) grid.querySelector('[data-intake-episode="' + focused + '"]')?.focus();
-            const selected = snapshot.get(Number(episode.value));
-            const selectedLabel = selected?.publishing ? "공개 배포 대기 중"
+            const selected = snapshot.get(episode.value);
+            const selectedLabel = !validEpisode(episode.value) ? "과와 회차를 숫자로 입력하세요. 예: 3-1"
+                : !selected ? "새 회차 · " + episode.value + "화" : selected?.publishing ? "공개 배포 대기 중"
                 : isPublished(selected) ? "공개 제작실에 등록된 회차"
                 : selected?.draft ? "이 브라우저에 저장된 회차" : "";
             element("intake-episode-note").textContent = selectedLabel
@@ -200,7 +193,7 @@
             for (const input of [episode, name, file, text, ...modeInputs]) input.disabled = disabled;
             element("intake-clear-file").disabled = disabled;
             const hasInput = sourceMode === "file" ? Boolean(selectedFile) : Boolean(text.value.trim());
-            prepareButton.disabled = disabled || !hasInput;
+            prepareButton.disabled = disabled || !hasInput || !validEpisode(episode.value);
             prepareButton.textContent = busy === "prepare" ? "제작실 초안 만드는 중…" : "제작실 초안 만들기";
             previewButton.disabled = disabled || !record;
             saveButton.disabled = disabled || !record || localSaved || publicSaved;
@@ -266,7 +259,7 @@
 
         function restoreDraft() {
             if (record) return;
-            const saved = existingDraft?.(Number(episode.value));
+            const saved = existingDraft?.(episode.value);
             if (!saved) return;
             showResult(saved);
             record = saved;
@@ -309,21 +302,13 @@
 
         function open(target) {
             if (dialog.open) return;
-            const current = Number(selectedEpisode?.());
-            if (Number.isInteger(target) && target >= firstEpisode && target <= lastEpisode) {
-                if (Number(episode.value) !== target && !busy) {
-                    episode.value = String(target);
-                    clearResult();
+            if (!busy && (validEpisode(target) || !dialog.dataset.opened)) {
+                if (validEpisode(target)) episode.value = target;
+                else {
+                    const [lesson, part] = [...getEpisodes().keys()].at(-1).split("-").map(Number);
+                    episode.value = lesson + "-" + (part + 1);
                 }
-            } else if (!record && !busy && current >= firstEpisode && current <= lastEpisode) {
-                episode.value = String(current);
-            } else if (!dialog.dataset.opened) {
-                const snapshot = getEpisodes();
-                const number = episodeNumbers.slice(firstEpisode - 1).find((candidate) => {
-                    const entry = snapshot.get(candidate);
-                    return !entry?.ready && !entry?.draft && !isPublished(entry);
-                });
-                episode.value = String(number || firstEpisode);
+                clearResult();
             }
             dialog.dataset.opened = "true";
             restoreDraft();
@@ -336,7 +321,7 @@
         opener.addEventListener("click", () => open());
         dialog.querySelector("[data-close-intake]").addEventListener("click", () => dialog.close());
         dialog.addEventListener("close", () => setPublishOpen(false));
-        episode.addEventListener("change", changeEpisode);
+        episode.addEventListener("input", changeEpisode);
         name.addEventListener("input", () => { clearResult(); renderControls(); });
         text.addEventListener("input", () => { clearResult(); renderControls(); });
         file.addEventListener("change", () => selectFile(file.files[0]));
@@ -367,8 +352,8 @@
 
         element("intake-form").addEventListener("submit", async (e) => {
             e.preventDefault();
-            const number = Number(episode.value);
-            if (number < firstEpisode || number > lastEpisode || prepareButton.disabled) return;
+            const number = episode.value;
+            if (!validEpisode(number) || prepareButton.disabled) return;
             const input = sourceMode === "file" ? selectedFile : text.value;
             clearResult();
             await run("prepare", async () => {
