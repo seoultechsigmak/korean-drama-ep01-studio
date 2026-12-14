@@ -437,7 +437,8 @@
     }
     const filename = entry.filename.trim();
     if (!filename) return null;
-    return { url, filename };
+    const { sha256, attachment_note, prompt_en } = entry;
+    return { url, filename, sha256, attachment_note, prompt_en };
   }
 
   function promptReferences(scene, shots, number, previousId, assets) {
@@ -525,7 +526,7 @@
       ? reference.tag + ' = ' + reference.label + ' — use only the layout and the permanent furniture. Follow the scripted time and weather.'
       : reference.tag + ' = ' + reference.character
       + (reference.role === 'voice' ? ' — match the reference for voice timbre. Use the scripted words and timing.'
-        : ' — match the reference for face, hair, and build. Follow any wardrobe changes given in the script.'));
+        : ' — ' + (reference.prompt_en || 'match the reference for face, hair, and build. Follow any wardrobe changes given in the script.')));
     if (references[0].role === 'continuity') {
       activeLines.unshift('@VIDEO1 = previous approved clip from the same scene. Continue from its final posture, eyelines, props and lighting. Do not repeat the previous audio or action.');
     }

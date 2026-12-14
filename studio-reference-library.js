@@ -139,7 +139,7 @@ globalThis.StudioReferenceLibrary = [
     "character": "트랑 엄마"
   },
   {
-    "url": "media/episodes/2/references/current/characters/TRANG-176d12783e4f.png",
+    "url": "media/episodes/2/references/current/characters/TRANG-34e913bad524.png",
     "filename": "[최종] 트랑.png",
     "label": "트랑 캐릭터시트",
     "kind": "image",
@@ -151,7 +151,10 @@ globalThis.StudioReferenceLibrary = [
       "2-2",
       "2-3"
     ],
-    "character": "트랑"
+    "character": "트랑",
+    "sha256": "34e913bad52421700527f59a0fe06cac2c0e58451ad599f600955a875f64ba43",
+    "attachment_note": "키 164cm. 얼굴은 오른쪽 클로즈업, 체형과 의상은 왼쪽 전신 3면도를 따른다. 얼굴 가림, 눈금, 국기와 글자는 재현하지 않는다.",
+    "prompt_en": "164 cm tall. Match the face to the large portrait on the right and body proportions to the three full-body views on the left. Long black wavy hair, light blue denim jacket over a white T-shirt, cream pleated midi skirt and white sneakers. Follow scripted wardrobe changes. Keep the face fully visible and omit sheet markings."
   },
   {
     "url": "media/references/library/dorm-hall-01.jpeg",
