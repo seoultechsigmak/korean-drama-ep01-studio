@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const skillRequest = "힉스필드 스킬($higgsfield)을 사용해 Happy Wan용 프롬프트를 작성해줘. 영상 생성 없이 프롬프트만 작성해줘.";
+
   const rules = [
     "Higgsfield Happy Wan용 단독 프롬프트 하나를 코드 블록에 작성한다. 16:9, 1080p, 오디오 켬. 제시된 생성 길이를 지키고 짧은 씬을 45초까지 늘리지 않는다.",
     "연출 지시는 영어로 쓰고, 아래 한국어 음향·마지막 컷·발화 속도 지시는 원문 그대로 본문 끝에 한 번 넣는다. 발화는 원문의 언어, 화자, 조사, 어미, 문장부호와 필수 표현대로 인용한다. 원문 지문은 영상에서 관찰 가능한 행동으로 옮긴다.",
@@ -58,7 +60,8 @@
         ...speech].filter(Boolean).join("\n");
     });
     const intro = [
-      "아래 생성 묶음 하나를 Higgsfield Happy Wan 프롬프트로 다듬어줘. 씬 전체는 연기와 연결을 이해하는 맥락이다.",
+      skillRequest,
+      "아래 생성 묶음 하나만 다듬어줘. 씬 전체는 연기와 앞뒤 연결을 파악하는 데 참고해줘.",
       project + " · " + episode + "화 · " + group.display_name,
       "생성 길이 " + group.generation_seconds + "초" +
         (group.lead_in_seconds ? " · 앞 확인 구간 " + group.lead_in_seconds + "초" : "") +
@@ -75,5 +78,5 @@
     return intro.join("\n\n") + sceneContext(scene, notes) + (direction || "");
   }
 
-  globalThis.StudioHiggsfield = { rules, sceneContext, formatReferences, groupRequest };
+  globalThis.StudioHiggsfield = { skillRequest, rules, sceneContext, formatReferences, groupRequest };
 })();
