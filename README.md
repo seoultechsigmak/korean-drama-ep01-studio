@@ -1,6 +1,6 @@
 # 국제교류처 드라마 제작실
 
-[공개 제작실 열기](https://system-arcane.github.io/korean-drama-ep01-studio/)
+[공개 제작실 열기](https://seoultechsigmak.github.io/korean-drama-ep01-studio/)
 
 회차를 선택해 **대본 → 콘티 → 프리비즈 → 프롬프트** 순서로 확인합니다.
 
@@ -11,7 +11,7 @@
 3. **제작실 초안 만들기**를 누르면 대본의 장면과 강조를 읽어 콘티, 움직이는 블록 프리비즈, Higgsfield Seedance용 프롬프트 순으로 생성합니다. **블록 프리비즈 미리보기**에서 자동으로 배치한 인물과 소품, 카메라 구도와 컷 전환을 무음으로 확인합니다. 씬에 맞는 장소·소품 참조는 제작 단계에서 연결합니다.
 4. **이 브라우저에 저장**하면 같은 브라우저에서 이어볼 수 있습니다. **팀에 공개**를 사용하면 다른 브라우저에서도 회차를 볼 수 있습니다. 공개 저장 후 GitHub Pages 배포에 시간이 걸릴 수 있습니다.
 
-공개 저장에는 `System-Arcane/korean-drama-ep01-studio`의 `Contents: Read and write` 권한이 있는 GitHub 토큰이 필요합니다. 입력한 토큰은 해당 GitHub API 요청에만 사용합니다. 공개되는 자료는 가져온 텍스트와 강조 정보입니다. [GitHub 토큰 만들기](https://github.com/settings/personal-access-tokens/new?name=Drama%20Studio&contents=write)
+공개 저장에는 `seoultechsigmak/korean-drama-ep01-studio`의 `Contents: Read and write` 권한이 있는 GitHub 토큰이 필요합니다. 입력한 토큰은 해당 GitHub API 요청에만 사용합니다. 공개되는 자료는 가져온 텍스트와 강조 정보입니다. [GitHub 토큰 만들기](https://github.com/settings/personal-access-tokens/new?name=Drama%20Studio&contents=write)
 
 ## 프롬프트와 참조 파일
 

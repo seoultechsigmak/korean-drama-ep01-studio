@@ -1,10 +1,10 @@
 (() => {
   "use strict";
 
-  const repository = "System-Arcane/korean-drama-ep01-studio";
+  const repository = "seoultechsigmak/korean-drama-ep01-studio";
   const branch = "main";
   const manifestPath = "episodes.json";
-  const publicStudio = "https://system-arcane.github.io/korean-drama-ep01-studio/";
+  const publicStudio = "https://seoultechsigmak.github.io/korean-drama-ep01-studio/";
   const contentsApi = "https://api.github.com/repos/" + repository + "/contents/" + manifestPath;
   const storagePrefix = "intl-drama:episode-draft:v1:";
   const maxManifestBytes = 900_000;

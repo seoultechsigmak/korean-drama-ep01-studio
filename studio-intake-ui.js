@@ -78,7 +78,7 @@
                             <input id="intake-token" type="password" autocomplete="off" spellcheck="false" required>
                             <p class="intake-hint">
                                 <a href="https://github.com/settings/personal-access-tokens/new?name=Drama%20Studio&amp;contents=write" target="_blank" rel="noopener noreferrer">토큰 만들기</a>
-                                · <strong>System-Arcane/korean-drama-ep01-studio</strong> 저장소에 <strong>Contents: Read and write</strong> 권한을 선택하세요.
+                                · <strong>seoultechsigmak/korean-drama-ep01-studio</strong> 저장소에 <strong>Contents: Read and write</strong> 권한을 선택하세요.
                             </p>
                             <label class="intake-confirm" id="intake-replace" for="intake-confirm-replace" hidden>
                                 <input id="intake-confirm-replace" type="checkbox">
