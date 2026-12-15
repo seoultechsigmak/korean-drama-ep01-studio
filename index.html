@@ -2,8 +2,8 @@
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>국제교류처 드라마 · 제작실</title>
 <style>
-@font-face{font-family:Studio;src:url('media/team_v001/fonts/Pretendard-Regular.otf');font-weight:400;font-display:swap}
-@font-face{font-family:Studio;src:url('media/team_v001/fonts/Pretendard-Bold.otf');font-weight:650 900;font-display:swap}
+@font-face{font-family:Studio;src:local('Pretendard Regular'),local('Pretendard-Regular');font-weight:400;font-display:swap}
+@font-face{font-family:Studio;src:local('Pretendard Bold'),local('Pretendard-Bold');font-weight:650 900;font-display:swap}
 :root{color-scheme:light;--ink:#282d32;--muted:#777d84;--line:#e5e7e9;--wash:#f6f7f8;--accent:#2c343a;--side:234px;--header:132px;--radius:14px}
 *{box-sizing:border-box}html{scrollbar-gutter:stable;overflow-y:scroll;scroll-behavior:auto}body{margin:0;min-height:100dvh;background:#fff;color:var(--ink);font:15px/1.65 Studio,Pretendard,"Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased}button,input,select,textarea{font:inherit}button,a,input,select,summary{touch-action:manipulation}button{cursor:pointer;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit;padding:9px 14px;transition:background-color .15s,border-color .15s,color .15s}button:hover{background:#f0f2f3;border-color:#c9cdd1}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #647d8e;outline-offset:3px}button:disabled,input:disabled{cursor:default;color:#969ca2}input:disabled{background:#f8f9fa}a{color:inherit;text-underline-offset:4px}a:hover{color:#111}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}button.primary:hover{background:#161e25}[hidden]{display:none!important}.muted{color:var(--muted)}.small{font-size:12px}.eyebrow{font-size:10px;line-height:1.5;letter-spacing:.2em;font-weight:700;color:var(--muted)}h1,h2,h3,h4,p{margin-top:0}h1,h2,h3{letter-spacing:-.045em}h1{font-size:32px;line-height:1.25;margin-bottom:7px;font-weight:800}h2{font-size:24px;line-height:1.4;margin:0}h3{font-size:18px;margin-bottom:8px}h4{font-size:16px;margin:0}
 header{height:var(--header);padding:24px 36px;position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:24px;overflow:hidden;border-bottom:1px solid var(--line);background:#fff}.brand{min-width:0}.brand .eyebrow{margin-bottom:7px}.waves{position:absolute;right:120px;top:-96px;width:560px;height:330px;z-index:-1;opacity:.27;pointer-events:none}#episode-title{margin:0;color:var(--muted);font-size:13px;line-height:20px;overflow-wrap:anywhere}.studio-header-tools{min-width:0;display:grid;grid-template-columns:auto minmax(125px,250px) auto auto;align-items:center;gap:10px}
@@ -35,6 +35,7 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 </style><link rel="stylesheet" href="studio-intake.css?v=20261214wan">
 <link rel="stylesheet" href="studio-library.css">
 <link rel="stylesheet" href="studio-previs.css">
+<link rel="stylesheet" href="studio-production.css?v=1216a">
 </head><body data-ui-version="2">
 <div id="banner" class="banner" role="status" hidden><span id="banner-text"></span><button id="reload" hidden>새로고침</button></div>
 <header><svg class="waves" viewBox="0 0 540 290" fill="none" aria-hidden="true" id="waves"></svg><div class="brand"><h1 id="project-title">국제교류처 드라마</h1><p id="episode-title">1-1화 · 오늘부터 1일</p><p id="episode-state" hidden></p></div><div class="studio-header-tools">
@@ -63,8 +64,10 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 <script src="studio-prompt-finish.js?v=20261214wan"></script>
 <script src="studio-episode-builder.js?v=scenes1216"></script>
 <script src="studio-episodes.js?v=20261214wan"></script>
-<script src="studio-intake-ui.js?v=20261214wan"></script>
+<script src="studio-intake-ui.js?v=1216a"></script>
 <script src="studio-higgsfield.js?v=scene1214"></script>
+<script src="studio-shot-plan.js?v=1216a"></script>
+<script src="studio-production.js?v=1216a"></script>
 <script src="studio-reference-library.js?v=34e913bad524"></script>
 <script src="studio-library.js?v=20261214wan"></script>
 <script src="studio-previs-player.js?v=scene1214"></script>
@@ -343,8 +346,8 @@ function renderStoryboard(visible){
  paintBoards($('storyboard'));
 }
 function referenceHTML(g){return '<div class="reference-grid">'+(g.references||[]).map(r=>{const image=r.url&&/\.(png|jpg|jpeg|webp)$/i.test(r.url),audio=r.url&&/\.(wav|mp3)$/i.test(r.url);return '<div class="reference">'+(image?'<a class="ref-image" href="'+esc(r.url)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(r.url)+'" alt="'+esc(r.label)+'"></a>':'<div class="ref-placeholder">'+esc(audio?'음성':r.kind)+'</div>')+'<div class="ref-info"><code>'+esc(r.tag)+'</code><p class="ref-label">'+esc(r.label)+'</p>'+(r.url?'<a href="'+esc(r.url)+'" download="'+esc(r.filename)+'" title="'+esc(r.filename)+'">파일 저장 ↓</a>'+(audio?'<audio controls preload="none" src="'+esc(r.url)+'" aria-label="'+esc(r.label)+' 미리듣기"></audio>':''):'<span class="pending">준비할 파일</span><p class="ref-label">'+esc(r.filename)+'</p>')+'</div></div>'}).join('')+'</div>'}
-function promptCard(g,detail=false){const names=g.shot_ids.map(id=>byId.get(id)?.number).filter(Boolean);const textDownload=g.text_url?'<a href="'+esc(g.text_url)+'" download>TXT ↓</a>':'<button data-save-prompt="'+esc(g.id)+'">TXT ↓</button>';return '<article class="prompt-card" data-prompt="'+g.id+'"><div class="prompt-head"><h3>'+esc(g.display_name)+'</h3><div class="prompt-actions">'+textDownload+'<button class="primary" data-copy-prompt="'+g.id+'">프롬프트 복사</button><button type="button" data-refine-prompt="'+esc(g.id)+'" title="힉스필드 스킬을 사용하도록 요청하는 문구와 콘티를 복사합니다">Happy Wan 요청 복사</button></div></div><p class="prompt-meta">Happy Wan · 컷 '+names.join(' · ')+'　/　생성 '+g.generation_seconds+'초'+(g.lead_in_seconds?' · 앞 확인 '+g.lead_in_seconds+'초':'')+(g.lead_out_seconds?' · 마지막 컷 여유 '+secs(g.lead_out_seconds)+'초':'')+'</p>'+referenceHTML(g)+'<details'+(detail?' open':'')+'><summary>컷별 프롬프트 본문</summary><textarea readonly class="prompt-text" aria-label="'+esc(g.display_name)+' 프롬프트">'+esc(g.text)+'</textarea></details></article>'}
-function renderPrompts(query){const shots=selectedShots(),ids=new Set(shots.map(x=>x.id));const found=groups.filter(g=>g.shot_ids.some(id=>ids.has(id))&&(!query||(g.id+' '+g.display_name+' '+g.shot_ids.join(' ')+' '+g.text).toLowerCase().includes(query)));$('prompt-list').innerHTML=found.map(g=>promptCard(g)).join('');const cs=candidates.filter(c=>selectedScenes().has(c.scene_id)&&(!query||(c.text+' '+c.label).toLowerCase().includes(query)));$('candidate-summary').textContent='사용본 확인 · '+cs.length+'개 후보';$('candidate-list').innerHTML=cs.map(c=>'<article class="candidate" data-candidate="'+c.id+'"><div class="candidate-row"><h4>'+esc(byId.get(c.scene_id).short_title)+' · '+esc(c.label)+'</h4><select data-usage="'+c.id+'" aria-label="'+esc(c.label)+' 사용 여부">'+['미확인','사용','미사용'].map(v=>'<option'+((usage[c.id]||'미확인')===v?' selected':'')+'>'+v+'</option>').join('')+'</select></div><p class="note">'+esc(c.note)+'</p><details><summary>후보 본문·첨부 보기</summary><p class="candidate-source">'+esc(c.source)+'</p>'+referenceHTML(c)+'<div class="prompt-actions"><a href="'+esc(c.text_url)+'" download>원본 TXT ↓</a><button data-copy-candidate="'+c.id+'">후보 복사</button></div><textarea readonly class="prompt-text" aria-label="'+esc(c.label)+' 후보 본문">'+esc(c.text)+'</textarea></details></article>').join('');$('candidate-section').hidden=!cs.length;return found.length+cs.length}
+function promptCard(g,detail=false){g=StudioProduction.edited(g);const names=g.shot_ids.map(id=>byId.get(id)?.number).filter(Boolean);const textDownload='<button data-save-prompt="'+esc(g.id)+'">TXT ↓</button>';return '<article class="prompt-card" data-prompt="'+g.id+'"><div class="prompt-head"><h3>'+esc(g.display_name)+'</h3><div class="prompt-actions">'+textDownload+'<button class="primary" data-copy-prompt="'+g.id+'">프롬프트 복사</button><button type="button" data-refine-prompt="'+esc(g.id)+'" title="힉스필드 스킬을 사용하도록 요청하는 문구와 콘티를 복사합니다">Happy Wan 요청 복사</button></div></div><p class="prompt-meta">Happy Wan · 컷 '+names.join(' · ')+'　/　생성 '+g.generation_seconds+'초'+(g.lead_in_seconds?' · 앞 확인 '+g.lead_in_seconds+'초':'')+(g.lead_out_seconds?' · 마지막 컷 여유 '+secs(g.lead_out_seconds)+'초':'')+'</p>'+referenceHTML(g)+'<details'+(detail?' open':'')+'><summary>컷별 프롬프트 본문</summary><textarea readonly class="prompt-text" aria-label="'+esc(g.display_name)+' 프롬프트">'+esc(g.text)+'</textarea></details></article>'}
+function renderPrompts(query){const shots=selectedShots(),ids=new Set(shots.map(x=>x.id));const found=groups.filter(g=>g.shot_ids.some(id=>ids.has(id))&&(!query||(g.id+' '+g.display_name+' '+g.shot_ids.join(' ')+' '+StudioProduction.edited(g).text).toLowerCase().includes(query)));$('prompt-list').innerHTML=found.map(g=>promptCard(g)).join('');const cs=candidates.filter(c=>selectedScenes().has(c.scene_id)&&(!query||(c.text+' '+c.label).toLowerCase().includes(query)));$('candidate-summary').textContent='사용본 확인 · '+cs.length+'개 후보';$('candidate-list').innerHTML=cs.map(c=>'<article class="candidate" data-candidate="'+c.id+'"><div class="candidate-row"><h4>'+esc(byId.get(c.scene_id).short_title)+' · '+esc(c.label)+'</h4><select data-usage="'+c.id+'" aria-label="'+esc(c.label)+' 사용 여부">'+['미확인','사용','미사용'].map(v=>'<option'+((usage[c.id]||'미확인')===v?' selected':'')+'>'+v+'</option>').join('')+'</select></div><p class="note">'+esc(c.note)+'</p><details><summary>후보 본문·첨부 보기</summary><p class="candidate-source">'+esc(c.source)+'</p>'+referenceHTML(c)+'<div class="prompt-actions"><a href="'+esc(c.text_url)+'" download>원본 TXT ↓</a><button data-copy-candidate="'+c.id+'">후보 복사</button></div><textarea readonly class="prompt-text" aria-label="'+esc(c.label)+' 후보 본문">'+esc(c.text)+'</textarea></details></article>').join('');$('candidate-section').hidden=!cs.length;return found.length+cs.length}
 function render(){
  stillObserver?.disconnect();
  navigation();const ready=episodeReady();
@@ -389,6 +392,7 @@ function render(){
  }
  if(['previs','storyboard'].includes(activeTab))$('count').textContent=visible.length+'컷';
  $('no-results').hidden=n>0;
+ StudioProduction.render({data,episode:activeEpisode,groups,tab:activeTab,scope,query,setTab});
 }
 function pauseMedia(){pauseTiming();document.querySelectorAll('video,audio').forEach(v=>v.pause())}
 function setTab(t){pauseMedia();activeTab=tabs.includes(t)?t:'prompts';render();window.scrollTo({top:0,behavior:'instant'})}
@@ -476,8 +480,8 @@ function openFix(id){pauseMedia();const x=byId.get(id);if(!x?.leaf)return;fixIte
  $('fix-duration').value=duration;$('fix-lead').value=0;
  $('fix-tail').value=Math.max(0,Math.min(hold,Math.round((duration-action)*10)/10));$('direction-option').hidden=!model.direction_standard;$('fix-direction').checked=true;updateFix();$('fix-dialog').showModal();$('fix-change').focus()}
 function download(name,text,type='application/json;charset=utf-8'){const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)openDetail(b.dataset.open);if(b.dataset.fix)openFix(b.dataset.fix);if(b.dataset.close)$(b.dataset.close).close();if(b.dataset.copyPrompt){const g=groups.find(g=>g.id===b.dataset.copyPrompt);if(g)await copy(g.text,b)}if(b.dataset.refinePrompt){
- const group=groups.find(x=>x.id===b.dataset.refinePrompt);
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.open)openDetail(b.dataset.open);if(b.dataset.fix)openFix(b.dataset.fix);if(b.dataset.close)$(b.dataset.close).close();if(b.dataset.copyPrompt){const g=StudioProduction.edited(groups.find(g=>g.id===b.dataset.copyPrompt));if(g)await copy(g.text,b)}if(b.dataset.refinePrompt){
+ const group=StudioProduction.edited(groups.find(x=>x.id===b.dataset.refinePrompt));
  if(group){
   const shots=group.shot_ids.map(id=>byId.get(id)).filter(Boolean);
   const scene=data.script.scenes.find(s=>s.id===(group.scene_id||shots[0]?.parent));
@@ -488,7 +492,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
    scene,notes:data.script.notes,group,shots,direction});
   await copy(request,b);
  }
-}if(b.dataset.savePrompt){const g=groups.find(g=>g.id===b.dataset.savePrompt);if(g)download(activeEpisode+'화_'+g.id+'_프롬프트.txt',g.text,'text/plain;charset=utf-8')}if(b.dataset.copyCandidate){const c=candidates.find(c=>c.id===b.dataset.copyCandidate);if(c)await copy(c.text,b)}});
+}if(b.dataset.savePrompt){const g=StudioProduction.edited(groups.find(g=>g.id===b.dataset.savePrompt));if(g)download(activeEpisode+'화_'+g.id+'_프롬프트.txt',g.text,'text/plain;charset=utf-8')}if(b.dataset.copyCandidate){const c=candidates.find(c=>c.id===b.dataset.copyCandidate);if(c)await copy(c.text,b)}});
 $('open-direction-standard').onclick=openDirectionStandard;
 $('direction-standard-content').onclick=e=>{const link=e.target.closest('[data-direction-download]');if(!link)return;const text=model.direction_standard?.document_texts?.[link.dataset.directionDownload];if(typeof text!=='string')return;e.preventDefault();const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=link.download;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('jump-candidates').onclick=()=>{$('candidate-section').open=true;$('candidate-section').scrollIntoView({block:'start',behavior:'instant'});$('candidate-summary').focus()};
@@ -531,7 +535,14 @@ const intake = globalThis.StudioIntake.mount({
   return restoreEpisode(stored.source,stored.baseRevision,'draft');
  },
  prepare:prepareEpisode,
- preview:record=>showImportedEpisode(record,'preview'),
+ preview:record=>{
+  const fresh=!episodeData[record.number]&&!sharedStore.readDraft(record.number);
+  showImportedEpisode(record,'preview');
+  if(fresh && location.origin==='http://127.0.0.1:48317'){
+   try{sharedStore.saveDraft(record);toast('이 브라우저에 새 회차 초안을 저장했습니다.')}
+   catch(err){message(err.message)}
+  }
+ },
  save:record=>{
   sharedStore.saveDraft(record);
   showImportedEpisode(record,'draft');
@@ -546,6 +557,7 @@ const intake = globalThis.StudioIntake.mount({
  }
 });
 $('empty-intake').onclick=()=>intake.open(activeEpisode);
+StudioProduction.init(intake,message);
 globalThis.StudioLibrary.mount({
  files:()=>globalThis.StudioReferenceLibrary,
  selectedEpisode:()=>activeEpisode,

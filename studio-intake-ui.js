@@ -9,7 +9,7 @@
             <div class="intake-heading">
                 <div>
                     <h2 id="intake-title">대본 등록</h2>
-                    <p>대본을 읽어 씬, 콘티, 블록 프리비즈와 Happy Wan 프롬프트를 만듭니다. 한 묶음은 마지막 1초를 포함해 최대 45초입니다.</p>
+                    <p>새 회차의 대본을 넣으면 씬별 콘티와 프롬프트를 만들고 프리비즈를 엽니다. 구도와 프롬프트를 확인하고 승인해야 힉스필드 폴더와 영상이 생성됩니다.</p>
                 </div>
                 <button class="intake-close" type="button" data-close-intake aria-label="대본 등록 닫기">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -51,7 +51,7 @@
                             <textarea id="intake-text" rows="7" placeholder="대본의 제목, 씬 표기, 지문, 대사를 붙여넣으세요."></textarea>
                         </div>
                         <div class="intake-actions">
-                            <button class="intake-button intake-primary" id="intake-prepare" type="submit">제작실 초안 만들기</button>
+                            <button class="intake-button intake-primary" id="intake-prepare" type="submit">프리비즈·프롬프트 만들기</button>
                         </div>
                     </form>
                     <p class="intake-message" id="intake-status" role="status"></p>
@@ -128,6 +128,16 @@
 
         const getEpisodes = () => new Map(episodes().map((entry) => [entry.number, entry]));
         const isPublished = (entry) => entry?.published ?? Boolean(entry?.ready && !entry?.draft);
+        function hasEpisode(number) {
+            const entry = getEpisodes().get(number);
+            return Boolean(entry?.ready || entry?.draft || entry?.preview || entry?.publishing ||
+                isPublished(entry) || existingDraft?.(number));
+        }
+        function requireNewEpisode(number) {
+            if (record?.number === number || hasEpisode(number)) {
+                throw new Error(number + "화에 기존 자료가 있습니다. 새 회차 번호로 가져오세요.");
+            }
+        }
         function makeNode(tag, contents) {
             const node = document.createElement(tag);
             node.textContent = contents;
@@ -194,7 +204,8 @@
             element("intake-clear-file").disabled = disabled;
             const hasInput = sourceMode === "file" ? Boolean(selectedFile) : Boolean(text.value.trim());
             prepareButton.disabled = disabled || !hasInput || !validEpisode(episode.value);
-            prepareButton.textContent = busy === "prepare" ? "제작실 초안 만드는 중…" : "제작실 초안 만들기";
+            prepareButton.textContent = busy === "prepare" || busy === "import"
+                ? "프리비즈·프롬프트 만드는 중…" : "프리비즈·프롬프트 만들기";
             previewButton.disabled = disabled || !record;
             saveButton.disabled = disabled || !record || localSaved || publicSaved;
             saveButton.textContent = busy === "save" ? "로컬 저장 중…" : localSaved ? "이 브라우저에 저장됨" : "이 브라우저에 저장";
@@ -274,8 +285,10 @@
             renderControls();
             renderOverview();
             try {
-                await callback();
+                return await callback();
             } catch (failure) {
+                // The automatic caller surfaces the error outside the closed dialog.
+                if (action === "import") throw failure;
                 const message = failure?.message || "작업을 완료하지 못했습니다.";
                 error.textContent = redacted ? String(message).replaceAll(redacted, "••••") : message;
                 if (dialog.open) error.focus();
@@ -301,7 +314,7 @@
         }
 
         function open(target) {
-            if (dialog.open) return;
+            if (dialog.open || busy === "import") return;
             if (!busy && (validEpisode(target) || !dialog.dataset.opened)) {
                 if (validEpisode(target)) episode.value = target;
                 else {
@@ -317,6 +330,57 @@
             dialog.showModal();
         }
 
+        function setMode(mode) {
+            sourceMode = mode;
+            for (const input of modeInputs) input.checked = input.value === mode;
+            element("intake-file-pane").hidden = mode !== "file";
+            element("intake-text-pane").hidden = mode !== "text";
+            clearResult();
+            renderControls();
+        }
+
+        async function openPreview(prepared) {
+            await preview(prepared);
+            if (dialog.open) dialog.close();
+        }
+
+        async function prepareDraft(input, number, title, automatic) {
+            const prepared = await prepare(input, number, title);
+            // prepare() waits for the shared episode list. Check again after that wait.
+            const autoPreview = automatic || (dialog.open && !hasEpisode(number));
+            if (automatic) {
+                requireNewEpisode(number);
+                episode.value = number;
+                name.value = "";
+                file.value = "";
+                setMode("file");
+                selectFile(input);
+                dialog.dataset.opened = "true";
+            }
+            showResult(prepared);
+            record = prepared;
+            status.textContent = number + "화 프리비즈와 프롬프트가 준비됐습니다.";
+            if (autoPreview) await openPreview(prepared);
+            else if (dialog.open) element("intake-result-heading").focus();
+            return prepared;
+        }
+
+        async function importDraft(number, inputFile) {
+            if (!validEpisode(number)) throw new Error("회차를 3-1 형식으로 입력하세요.");
+            if (!supportedFile.test(inputFile?.name) || typeof inputFile?.arrayBuffer !== "function") {
+                throw new Error("HWP, HWPX, TXT 또는 Markdown 대본 파일을 선택하세요.");
+            }
+            if (busy || dialog.open) throw new Error("대본 등록이 진행 중입니다. 등록을 마치고 다시 시도하세요.");
+            requireNewEpisode(number);
+            if (record && !localSaved && !publicSaved && !getEpisodes().get(record.number)?.preview) {
+                throw new Error(record.number + "화에 검토 중인 초안이 있습니다. 대본 등록 창에서 먼저 확인해 주세요.");
+            }
+            if (!record && (selectedFile || text.value.trim() || name.value.trim())) {
+                throw new Error("대본 등록 창에 작성 중인 내용이 있습니다. 먼저 초안을 만들거나 입력을 비워 주세요.");
+            }
+            return run("import", () => prepareDraft(inputFile, number, "", true));
+        }
+
         opener.setAttribute("aria-haspopup", "dialog");
         opener.addEventListener("click", () => open());
         dialog.querySelector("[data-close-intake]").addEventListener("click", () => dialog.close());
@@ -327,13 +391,7 @@
         file.addEventListener("change", () => selectFile(file.files[0]));
         element("intake-clear-file").addEventListener("click", () => selectFile(null));
         for (const input of modeInputs) {
-            input.addEventListener("change", () => {
-                sourceMode = input.value;
-                element("intake-file-pane").hidden = sourceMode !== "file";
-                element("intake-text-pane").hidden = sourceMode !== "text";
-                clearResult();
-                renderControls();
-            });
+            input.addEventListener("change", () => setMode(input.value));
         }
         for (const event of ["dragenter", "dragover"]) {
             drop.addEventListener(event, (e) => {
@@ -356,20 +414,11 @@
             if (!validEpisode(number) || prepareButton.disabled) return;
             const input = sourceMode === "file" ? selectedFile : text.value;
             clearResult();
-            await run("prepare", async () => {
-                const prepared = await prepare(input, number, name.value.trim());
-                showResult(prepared);
-                record = prepared;
-                status.textContent = number + "화 제작실 초안이 준비됐습니다.";
-                if (dialog.open) element("intake-result-heading").focus();
-            });
+            await run("prepare", () => prepareDraft(input, number, name.value.trim(), false));
         });
         previewButton.addEventListener("click", async () => {
             if (!record || busy) return;
-            await run("preview", async () => {
-                await preview(record);
-                if (dialog.open) dialog.close();
-            });
+            await run("preview", () => openPreview(record));
         });
         saveButton.addEventListener("click", async () => {
             if (!record || busy) return;
@@ -409,7 +458,7 @@
         });
 
         renderControls();
-        return { open };
+        return { open, importDraft };
     }
 
     window.StudioIntake = { mount };

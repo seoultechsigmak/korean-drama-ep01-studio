@@ -1,0 +1,362 @@
+// Review in the studio. Only the loopback application can ask for a paid submission.
+(() => {
+  'use strict';
+  const local = 'http://127.0.0.1:48317';
+  const pages = 'https://seoultechsigmak.github.io';
+  const onPC = location.origin === local;
+  const reviewed = new Set(), edits = new Map();
+  const el = (type, text, cls) => {
+    const node = document.createElement(type);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const button = (label, fn, cls) => {
+    const b = el('button', label, cls);
+    b.type = 'button';
+    b.onclick = fn;
+    return b;
+  };
+  const revision = g => {
+    let hash = 2166136261;
+    for (let i = 0; i < g.text.length; ++i) hash = Math.imul(hash ^ g.text.charCodeAt(i), 16777619);
+    return 'production-edit:' + g.id + ':' + (hash >>> 0);
+  };
+  function edited(g) {
+    if (!g) return g;
+    const key = revision(g);
+    if (!edits.has(key)) {
+      try {
+        const value = localStorage.getItem(key);
+        if (value !== null) edits.set(key, value);
+      } catch {}
+    }
+    return edits.has(key) ? {...g, text: edits.get(key), text_url: ''} : g;
+  }
+  let session;
+  async function post(action, data = {}, file) {
+    if (!onPC) throw Error('이 PC에서 제작실_시작.cmd를 열어 주세요.');
+    if (!session) session = (await (await fetch('/api/session', {cache:'no-store'})).json()).token;
+    const headers = {'X-Studio-Token': session};
+    if (file) headers['X-Name'] = encodeURIComponent(file.name);
+    else headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await fetch('/api/' + action, {
+        method: 'POST', headers, body: file || JSON.stringify(data)
+      });
+    } catch {
+      throw Error('로컬 제작실 연결이 끊겼습니다. 제작실_시작.cmd를 연 뒤 진행 내역을 확인하세요.');
+    }
+    if (response.status === 403) {
+      session = null;
+      throw Error('연결이 갱신되었습니다. 진행 내역을 확인하세요.');
+    }
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || '요청을 확인하세요.');
+    return result;
+  }
+
+  let dialog, polling;
+  function modal(title) {
+    if (dialog) dialog.close();
+    clearTimeout(polling);
+    const d = el('dialog', undefined, 'production-dialog');
+    dialog = d;
+    const head = el('div', undefined, 'dialog-head');
+    const body = el('div', undefined, 'dialog-body');
+    const heading = el('h2', title);
+    heading.id = 'production-title';
+    d.setAttribute('aria-labelledby', heading.id);
+    head.append(heading, button('닫기', () => d.close()));
+    d.append(head, body);
+    document.body.append(d);
+    d.onclose = () => d.remove();
+    d.showModal();
+    return body;
+  }
+
+  async function historyPanel() {
+    const box = modal('영상 생성 내역');
+    const d = dialog;
+    const read = async () => {
+      if (!d.open) return;
+      try {
+        const state = await post('status');
+        if (!d.open) return;
+        box.replaceChildren(el('p', state.output, 'prod-meta'));
+        if (state.message) box.append(el('strong', [state.current, state.message].filter(Boolean).join(' · ')));
+        if (state.error) box.append(el('p', state.error, 'prod-warn'));
+        if (state.busy) {
+          box.append(el('p', '이번 제출 견적 ' + state.cost + ' 크레딧 · 제작실 실행 창을 열어 두세요.'));
+          polling = setTimeout(read, 2500);
+        } else if (!state.history.length) box.append(el('p', '아직 제출한 영상이 없습니다.'));
+        for (const item of state.history) {
+          const row = el('section', undefined, 'prod-entry');
+          row.append(el('strong', item.id + ' · ' + item.cost + ' 크레딧'));
+          if (item.job) row.append(el('p', item.job, 'prod-meta'));
+          if (item.result) {
+            row.append(el('p', '원본 1개 · 샷 ' + item.result.clips.length + '개 저장 완료'));
+            const more = el('details');
+            more.append(el('summary', '저장 파일 보기'), el('pre', [item.result.original, ...item.result.clips].join('\n')));
+            row.append(more);
+            for (const warning of item.result.warnings) row.append(el('p', warning, 'prod-warn'));
+          } else if (!item.job) {
+            row.append(el('p', '제출 확인 중 · 작업 번호가 없으면 중복 생성이 차단됩니다.', 'prod-warn'));
+          } else if (!state.busy) {
+            row.append(button('같은 작업 이어받기', async e => {
+              e.currentTarget.disabled = true;
+              try { await post('resume', {id:item.id}); await read(); }
+              catch (err) { row.append(el('p', err.message, 'prod-warn')); }
+            }));
+          }
+          box.append(row);
+        }
+      } catch (err) { box.replaceChildren(el('p', err.message, 'prod-warn')); }
+    };
+    box.append(el('p', '진행 상황 확인 중…'));
+    await read();
+  }
+
+  function handoff(plans) {
+    const body = modal('이 PC에서 생성 검토');
+    body.append(el('p', '제작실_시작.cmd를 먼저 실행하세요. 이 PC의 제작실에서 선택한 묶음과 수정본을 검토하고 승인할 수 있습니다.'));
+    body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
+    body.append(button('검토할 묶음 보내기', () => {
+      const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) + '&tab=prompts#review', '_blank');
+      if (!popup) return;
+      const ready = e => {
+        if (e.source !== popup || e.origin !== local || e.data !== 'studio-ready') return;
+        window.removeEventListener('message', ready);
+        popup.postMessage({kind:'review-studio', plans}, local);
+      };
+      window.addEventListener('message', ready);
+      setTimeout(() => window.removeEventListener('message', ready), 60000);
+    }, 'primary'));
+  }
+
+  function review(plans) {
+    if (!onPC) return handoff(plans);
+    const box = modal('3　힉스필드 생성 검토');
+    const d = dialog, inputs = [], problems = [];
+    const answer = el('section', undefined, 'prod-summary');
+    answer.setAttribute('aria-live', 'polite');
+    const check = button('폴더와 예상 비용 확인', prepare, 'primary');
+    const shots = plans.reduce((a, p) => a + p.shots.length, 0);
+    box.append(el('strong', plans[0].episode + '화 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
+      el('p', 'Happy Wan · 1080p · 16:9 · 오디오 포함 · 생성 길이는 초 단위로 올립니다.', 'prod-meta'));
+    const all = new Set(plans.map(p => p.id));
+    for (const p of plans) {
+      const row = el('section', undefined, 'prod-entry');
+      row.append(el('strong', p.episode + '화 › S#' + p.scene + '　묶음 ' + p.sequence),
+        el('p', p.duration + '초 → ' + Math.ceil(p.duration) + '초 생성 · ' + p.shots.length + '샷'));
+      const more = el('details');
+      more.append(el('summary', '최종 프롬프트와 분할 시간'),
+        el('pre', p.shots.map(s => 'SH' + String(s.num).padStart(2,'0') + '　' + s.start + '–' + s.end + '초').join('\n') + '\n\n' + p.prompt));
+      row.append(more);
+      const details = el('details');
+      details.append(el('summary', '참조 자료 ' + p.refs.length + '개'));
+      for (const r of p.refs) {
+        const label = el('label', r.tag + ' · ' + (r.previous ? p.previousId + ' 생성 영상' : r.label));
+        label.className = 'prod-file';
+        if (!r.url && !(r.previous && all.has(p.previousId))) {
+          const file = el('input');
+          file.type = 'file';
+          file.accept = r.role === 'video' ? '.mp4,.mov,.webm' : r.role === 'audio' ? '.wav,.mp3,.m4a' : '.png,.jpg,.jpeg,.webp';
+          file.required = !r.previous;
+          file.onchange = () => answer.replaceChildren();
+          label.append(el('small', r.previous ? '저장한 이전 작업이 없으면 직접 첨부하세요.' : '필수 첨부'), file);
+          inputs.push([file, r]);
+          row.append(label);
+        } else details.append(label);
+      }
+      if (details.children.length > 1) row.append(details);
+      for (const warning of p.warnings) row.append(el('p', warning, 'prod-warn'));
+      problems.push(...p.errors.map(err => p.id + ' · ' + err));
+      box.append(row);
+    }
+    box.append(el('p', '조회 단계에서는 폴더를 만들거나 힉스필드에 자료를 보내지 않습니다.', 'prod-meta'));
+    if (problems.length) {
+      for (const msg of problems) box.append(el('p', msg, 'prod-warn'));
+      return;
+    }
+    box.append(check, answer);
+    async function prepare() {
+      for (const [f] of inputs) if (!f.reportValidity()) return;
+      check.disabled = true;
+      for (const [f] of inputs) f.disabled = true;
+      answer.replaceChildren(el('p', '저장 위치·자료·폴더·비용을 확인하고 있습니다…'));
+      try {
+        const cache = new Map();
+        for (const [file, r] of inputs) {
+          delete r.attachment;
+          const f = file.files[0];
+          if (f) {
+            if (!cache.has(f)) cache.set(f, (await post('attachment', {}, f)).attachment);
+            r.attachment = cache.get(f);
+          }
+        }
+        const q = await post('prepare', {reviewed:true, plans});
+        if (!d.open) return;
+        answer.replaceChildren(el('strong', q.project), el('p', q.output, 'prod-meta'));
+        for (const line of q.lines) {
+          answer.append(el('p', (line.newFolder ? '폴더 생성' : '기존 폴더') + ' · ' + line.original + ' · ' + line.cost + ' 크레딧'));
+          const p = plans.find(p => p.id === line.id);
+          for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
+        }
+        answer.append(el('strong', '예상 합계 ' + q.total + ' 크레딧'), el('p',
+          '참조 자료를 반영한 최종 견적이 상한을 넘으면 해당 영상부터 멈춥니다. 승인은 15분 동안 유효합니다.', 'prod-meta'));
+        const budget = el('label', '허용할 최대 크레딧　');
+        const limit = el('input');
+        Object.assign(limit, {type:'number', min:String(q.total), value:String(q.total), required:true, step:'any'});
+        budget.append(limit);
+        const confirm = el('label', undefined, 'prod-agree');
+        const agree = el('input');
+        agree.type = 'checkbox';
+        confirm.append(agree, '구도와 최종 프롬프트, 첨부 자료 및 비용을 확인했습니다.');
+        const approve = button('폴더 생성 및 영상 생성 승인', async event => {
+          if (!event.isTrusted || !agree.checked || !limit.reportValidity() || !d.open || !answer.contains(approve)) return;
+          approve.disabled = check.disabled = agree.disabled = limit.disabled = true;
+          for (const [f] of inputs) f.disabled = true;
+          try {
+            await post('approve', {ticket:q.ticket, reviewed:true, approved:true, limit:Number(limit.value)});
+            if (d.open) historyPanel();
+          } catch (err) {
+            answer.replaceChildren(el('p', err.message, 'prod-warn'), button('진행 내역', historyPanel));
+            check.disabled = false;
+            for (const [f] of inputs) f.disabled = false;
+          }
+        }, 'primary');
+        approve.disabled = true;
+        agree.onchange = () => approve.disabled = !agree.checked;
+        limit.oninput = () => { agree.checked = false; approve.disabled = true; };
+        answer.append(budget, confirm, approve);
+        answer.scrollIntoView({block:'nearest'});
+      } catch (err) { answer.replaceChildren(el('p', err.message, 'prod-warn')); }
+      finally {
+        check.disabled = false;
+        for (const [f] of inputs) f.disabled = false;
+      }
+    }
+  }
+
+  function render({data, episode, groups, tab, scope, query, setTab}) {
+    if (!['prompts','previs'].includes(tab)) return;
+    const panel = document.getElementById(tab + '-panel');
+    panel.querySelector('.production-bar')?.remove();
+    const included = groups.filter(g => !scope || g.scene_id === scope);
+    if (!included.length) return;
+    const bar = el('div', undefined, 'production-bar');
+    const label = el('div');
+    const meta = el('p', '', 'prod-meta');
+    const actions = el('div', undefined, 'prod-actions');
+    label.append(el('strong', tab === 'previs' ? '1　프리비즈 구도 확인' : '2　프롬프트 수정 및 생성 검토'), meta);
+    bar.append(label, actions);
+    panel.prepend(bar);
+    if (tab === 'previs') {
+      const n = new Set(included.map(g => g.scene_id)).size;
+      meta.textContent = query ? '검색을 지우고 전체 구도를 확인하세요.' :
+        episode + '화 · ' + (scope ? '선택한 씬' : '전체 ' + n + '개 씬') + ' · 생성 묶음 ' + included.length + '개';
+      const next = button('구도 확인 완료 · 프롬프트로', () => {
+        for (const g of included) reviewed.add(revision(g));
+        setTab('prompts');
+      }, 'primary');
+      next.disabled = !!query;
+      actions.append(next);
+      return;
+    }
+    const rows = [];
+    const selected = () => rows.filter(r => r.pick.checked).map(r => r.g);
+    const go = button('선택한 영상 검토', () => {
+      const chosen = selected();
+      if (chosen.length && chosen.every(g => reviewed.has(revision(g)))) {
+        review(chosen.map(g => StudioShotPlan.build(data, episode, g, edited(g).text)));
+      }
+    }, 'primary');
+    const toggle = button('모두 선택', () => {
+      const all = rows.every(r => r.pick.disabled || r.pick.checked);
+      for (const r of rows) r.pick.checked = !r.pick.disabled && !all;
+      update();
+    });
+    function update() {
+      const count = selected().length;
+      const available = rows.filter(r => !r.pick.disabled).length;
+      go.disabled = count === 0;
+      toggle.disabled = !available;
+      toggle.textContent = available && count === available ? '선택 해제' : '모두 선택';
+      meta.textContent = '구도 확인 ' + available + '/' + rows.length + ' · ' + count + '개 선택 · 수정본은 이 브라우저에 저장됩니다.';
+    }
+    for (const card of panel.querySelectorAll('#prompt-list .prompt-card')) {
+      const g = included.find(g => g.id === card.dataset.prompt);
+      if (!g) continue;
+      const key = revision(g);
+      const pick = el('input');
+      pick.type = 'checkbox';
+      pick.disabled = !reviewed.has(key);
+      pick.checked = !pick.disabled && rows.length === 0 && (!!scope || included.length === 1);
+      pick.onchange = update;
+      const selector = el('label', undefined, 'prod-agree');
+      selector.append(pick, pick.disabled ? '구도 확인 필요' : '생성 선택');
+      rows.push({g,pick});
+      const area = card.querySelector('textarea.prompt-text');
+      const info = el('small');
+      const details = area.closest('details');
+      const reset = button('원문 복원', () => {
+        if (confirm('이 묶음의 수정 내용을 지우고 원문으로 되돌릴까요?')) {
+          area.value = g.text;
+          save();
+        }
+      });
+      function save() {
+        const changed = area.value !== g.text;
+        if (changed) edits.set(key, area.value); else edits.delete(key);
+        reset.hidden = !changed;
+        try {
+          if (changed) localStorage.setItem(key, area.value); else localStorage.removeItem(key);
+          info.textContent = changed ? '수정본 저장됨' : '제작실 원문';
+        } catch { info.textContent = '브라우저 저장 실패 · 이 창을 유지하세요.'; }
+      }
+      reset.hidden = area.value === g.text;
+      info.textContent = reset.hidden ? '제작실 원문' : '수정본 저장됨';
+      area.readOnly = false;
+      area.oninput = save;
+      card.querySelector('.prompt-actions').prepend(selector, button('프롬프트 수정', () => {
+        details.open = true; area.focus(); area.scrollIntoView({block:'center'});
+      }));
+      details.append(info, reset);
+    }
+    actions.append(button('프리비즈 확인', () => {
+      document.getElementById('search').value = '';
+      setTab('previs');
+    }), toggle, go);
+    if (onPC) actions.append(button('진행 내역', historyPanel));
+    update();
+  }
+
+  async function init(intake, message) {
+    if (!onPC) return;
+    if (location.hash.startsWith('#draft=')) {
+      const key = location.hash.slice(7);
+      history.replaceState(null, '', location.pathname);
+      try {
+        const r = await post('import', {key});
+        const bytes = Uint8Array.from(atob(r.content), ch => ch.charCodeAt(0));
+        await intake.importDraft(r.episode, new File([bytes], r.name));
+      } catch (err) { message(err.message); }
+    } else if (location.hash === '#review' && window.opener) {
+      const receive = e => {
+        if (e.origin !== pages || e.source !== window.opener || e.data?.kind !== 'review-studio') return;
+        window.removeEventListener('message', receive);
+        window.opener = null;
+        history.replaceState(null, '', location.pathname + location.search);
+        const plans = e.data.plans;
+        if (!Array.isArray(plans) || !plans.length) return;
+        for (const p of plans) for (const r of p.refs) delete r.attachment;
+        review(plans);
+      };
+      window.addEventListener('message', receive);
+      window.opener.postMessage('studio-ready', pages);
+    }
+  }
+  globalThis.StudioProduction = {render, edited, init};
+})();

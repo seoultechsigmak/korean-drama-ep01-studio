@@ -1,0 +1,34 @@
+.production-bar,.prod-actions,.prod-agree{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.production-bar{justify-content:space-between;padding:18px 20px;margin:0 0 16px;background:#eef5f2;border:1px solid #d3e3dc;border-radius:var(--radius);color:#203d36;font-size:14px}
+.production-bar .prod-meta{margin-bottom:0}
+.production-bar .primary,.production-dialog .primary{background:#205744;color:white;border-color:#205744}
+.production-bar button:disabled,.production-dialog button:disabled{opacity:.48;cursor:default}
+.prod-actions{gap:6px}
+.prod-agree{font-size:13px;font-weight:600;cursor:pointer;gap:6px}
+.prod-agree input[type=checkbox]{width:17px;height:17px;padding:0;margin:0;accent-color:#205744;cursor:pointer}
+.prompt-card .prompt-text:not([readonly]){background:#fcfdfc;resize:vertical;cursor:text}
+.prompt-card .prompt-text:focus{outline:2px solid #387763;outline-offset:1px}
+.prompt-card details>small{color:#53655f;margin:8px 12px 0 0;display:inline-block}
+.production-dialog{width:min(700px,94vw);font-size:14px;color:var(--ink);overflow:hidden}
+.production-dialog .dialog-body{max-height:72dvh;overflow:auto;padding:20px 24px 26px;overflow-wrap:anywhere}
+.production-dialog p,.prod-meta{margin:6px 0;line-height:1.6}
+.prod-meta{font-size:13px;color:#52665f}
+.production-dialog .prod-entry{border-top:1px solid var(--line);margin:15px 0;padding-top:15px}
+.production-dialog summary{font-weight:600;cursor:pointer;padding:5px 0}
+.production-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.7;background:var(--wash);padding:12px;border-radius:10px;max-height:340px;overflow:auto}
+.prod-file{display:block;padding:6px 0;line-height:1.6}
+.prod-file small{display:block;color:#924516}
+.prod-file input{display:block;max-width:100%;margin-top:5px}
+.production-dialog .prod-warn{color:#91451d;font-size:13px;background:#fff5e9;padding:8px 12px;border-radius:8px}
+.prod-summary:not(:empty){border-top:1px solid var(--line);padding-top:14px;margin:16px 0 0}
+.prod-summary strong{display:block;margin:12px 0}
+.prod-summary label{margin:15px 0}
+.prod-summary input[type=number]{width:110px;border:1px solid #c1cbc7;padding:8px 12px;border-radius:8px}
+@media(max-width:600px){
+ .production-bar,.production-dialog .dialog-body{padding:14px}
+ .prod-actions{width:100%}
+ .prod-actions button{flex:1 1 auto}
+ .prompt-actions{flex-wrap:wrap}
+ .production-dialog .prod-agree{flex-wrap:nowrap;align-items:flex-start;line-height:1.5}
+ .production-dialog .prod-agree input{flex-shrink:0}
+}
