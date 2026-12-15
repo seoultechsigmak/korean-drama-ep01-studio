@@ -18,7 +18,31 @@ for (const r of StudioReferenceLibrary) {
 const build = input => StudioEpisodeBuilder.build({...input,assets}).data;
 const all = {'1-1':model,...model.episode_data};
 for (const source of model.initialSources) all[source.number]=build(source);
+
+function checkScenes(episode) {
+  const scenes=episode.items.filter(item=>!item.leaf);
+  assert.deepEqual(scenes.map(s=>s.id),episode.script.scenes.map(s=>s.id));
+  for (const scene of scenes) {
+    assert.equal(scene.kind,'scene',scene.id);
+    assert.equal(scene.parent,null,scene.id);
+  }
+  const ids=new Set(scenes.map(s=>s.id));
+  const shots=episode.items.filter(item=>item.leaf);
+  for (const shot of shots) assert.ok(ids.has(shot.parent),shot.id);
+  const parents=new Map(shots.map(shot=>[shot.id,shot.parent]));
+  for (const group of episode.team_prompt_groups) {
+    assert.ok(ids.has(group.scene_id),group.id);
+    for (const id of group.shot_ids) assert.equal(parents.get(id),group.scene_id,id);
+  }
+}
+for (const [key,counts] of Object.entries({
+  '1-1':[6,62,11], '1-2':[7,143,13], '2-1':[6,147,11], '2-2':[6,154,11], '2-3':[6,62,10],
+})) {
+  const ep=all[key];
+  assert.deepEqual([ep.script.scenes.length,ep.items.filter(i=>i.leaf).length,ep.team_prompt_groups.length],counts,key);
+}
 for(const [key,e] of Object.entries(all)){
+  checkScenes(e);
   const groups=e.team_prompt_groups;
   for(const group of groups){
     assert.ok(group.generation_seconds<=45 && group.lead_out_seconds===1,group.id);
@@ -76,7 +100,16 @@ const revised=build(changed);
 assert.equal(revised.previs_plan.scenes[0].authored,false);
 assert.equal(revised.previs_plan.scenes[1].authored,true);
 const fresh=build({number:'4-1',title:'리허설',paragraphs:['S#1. 강의실 / 낮','- 등장인물: 트랑 / 나디아','트랑이 나디아를 바라본다.','트랑\t안녕하세요?','나디아\t네.'].map(text=>({text}))});
+checkScenes(fresh);
 assert.ok(fresh.previs_plan.cuts[0].cast.every(a=>a.pose==='seated'));
 assert.ok(fresh.previs_plan.cuts.some(c=>c.camera.mode==='two'));
 assert.ok(fresh.team_prompt_groups[0].text.includes('안녕하세요?'));
-console.log('Passed classroom, continuity, umbrella, dialogue, new import and Happy Wan checks.');
+const withHeadings=build({number:'4-2',title:'리허설',filename:'script.md',paragraphs:[
+  '## ACT 1. 도입','S#1. 강의실 / 낮','트랑\t안녕하세요?',
+  '제2막. 전개','S#2. 카페 / 낮','나디아\t네.',
+].map(text=>({text}))});
+checkScenes(withHeadings);
+assert.deepEqual(withHeadings.script.scenes.map(s=>s.id),['E4-2-S01','E4-2-S02']);
+assert.deepEqual(withHeadings.script.scenes.flatMap(s=>s.rows.map(r=>r.raw)),['트랑\t안녕하세요?','나디아\t네.']);
+assert.deepEqual(withHeadings.audio_events.map(e=>e.text),['안녕하세요?','네.']);
+console.log('Passed episode and scene structure, classroom, continuity, umbrella, dialogue, new import and Happy Wan checks.');

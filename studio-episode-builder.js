@@ -29,10 +29,7 @@
     return '';
   }
 
-  function identifyAct(heading) {
-    const match = heading.match(/^(?:ACT\s*#?\d{1,3}|(?:제\s*)?\d{1,3}\s*막|막\s*\d{1,3})(?=$|[\s.．:：·)\-–])\s*[.．:：·)\-–]?\s*(.*)$/iu);
-    return match ? match[1] || heading : '';
-  }
+  const actHeading = /^(?:#{1,6}\s+)?(?:(?:ACT|액트)\s*#?\s*\d{1,3}|(?:제\s*)?\d{1,3}\s*막|막\s*\d{1,3})(?=$|[\s.．:：·)\-–])/iu;
 
   function speakerName(prefix) {
     const cue = prefix.trim().replace(/^[-*>]\s+|^\*\*|\*\*$/gu, '').trim();
@@ -146,8 +143,6 @@
     const namedScene = paragraphs.some(paragraph => paragraph && typeof paragraph.text === 'string' && !paragraph.footnote && identifyScene(cleanHeading(cleanView(paragraph.text))));
     const markedScenes = /\.(?:md|markdown)$/iu.test(filename);
     let scene = null;
-    let actTitle = '전체 장면';
-    let actNumber = 1;
     let turn = null;
     let turnCount = 0;
     let adjacent = false;
@@ -159,9 +154,9 @@
     function registerScene(headingTitle, originalHeading) {
       const number = scenes.length + 1;
       scene = {
-        id: prefix + '-S' + pad(number), title: (namedScene || originalHeading ? 'S#' + number + ' · ' : '') + headingTitle,
+        id: prefix + '-S' + pad(number), title: 'S#' + number + ' · ' + headingTitle,
         shortTitle: headingTitle, sourceHeading: originalHeading, scene_number: number, rows: [],
-        actNumber, actTitle, production: [],
+        production: [],
       };
       scenes.push(scene);
       turn = null;
@@ -184,11 +179,8 @@
         return;
       }
       const heading = cleanHeading(trimmed);
-      const act = identifyAct(heading);
-      if (act) {
-        if (scenes.some(entry => entry.actNumber === actNumber)) actNumber += 1;
-        actTitle = act;
-        scene = null;
+      // Act headings in older scripts are separators, never scene nodes or dialogue.
+      if (actHeading.test(heading)) {
         turn = null;
         adjacent = false;
         inNotes = false;
@@ -213,7 +205,7 @@
         notes.push(trimmed);
         return;
       }
-      if (!scene && namedScene && actNumber === 1 && !scenes.length) {
+      if (!scene && namedScene && !scenes.length) {
         if (!sourceTitle) {
           sourceTitle = heading;
           detectedTitle = inferTitle(heading);
@@ -619,17 +611,12 @@
     const audioEvents = [];
     const scenePlans = [];
     let runningTime = 0;
-    let lastAct = null;
 
     for (const scene of parsed.scenes) {
-      if (lastAct !== scene.actNumber) {
-        lastAct = scene.actNumber;
-        items.push({ id: prefix + '-A' + pad(lastAct), parent: null, kind: 'act', kindLabel: '액트', title: scene.actTitle, leaf: false, media: null });
-      }
       const plan = planScene(scene, runningTime, maxActionTicks);
       const { id, title: sceneTitle, sourceHeading, scene_number, rows } = scene;
       items.push({
-        id, kind: 'scene', kindLabel: '씬', parent: prefix + '-A' + pad(lastAct), title: sceneTitle,
+        id, kind: 'scene', kindLabel: '씬', parent: null, title: sceneTitle,
         short_title: scene.shortTitle, scene_number, leaf: false, media: null, duration: (plan.end - runningTime) / 10,
       });
       items.push(...plan.shots.map(shot => shot.item));
@@ -646,7 +633,7 @@
         dialogue_count: audioEvents.length, sourceTitle: parsed.sourceTitle || episodeTitle, sourceFilename: sourceName,
       },
       prompt_candidates: [], episode_duration: runningTime / 10,
-      full_movie: null, act_movies: [], scene_movies: [],
+      full_movie: null, scene_movies: [],
       prompt_note: 'Happy Wan · 최대 45초 · 마지막 컷 1초 포함. 원문 대사와 한국어 마무리 지시를 포함합니다. 생성 전 컷 구도와 참조 파일을 확인하세요.',
       source_files: sourceName ? [{ label: '업로드 원본 대본', path: sourceName }] : [],
       audio_events: audioEvents, external_generation_verified: false,
