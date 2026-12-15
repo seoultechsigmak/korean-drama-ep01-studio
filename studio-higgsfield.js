@@ -4,7 +4,7 @@
   const skillRequest = "힉스필드 스킬($higgsfield)을 사용해 Happy Wan용 프롬프트를 작성해줘. 영상 생성 없이 프롬프트만 작성해줘.";
 
   const rules = [
-    "Higgsfield Happy Wan용 단독 프롬프트 하나를 코드 블록에 작성한다. 16:9, 1080p, 오디오 켬. 제시된 생성 길이를 지키고 짧은 씬을 45초까지 늘리지 않는다.",
+    "Higgsfield Happy Wan용 단독 프롬프트 하나를 코드 블록에 작성한다. 16:9, 720p, 오디오 켬. 제시된 생성 길이를 지키고 짧은 씬을 45초까지 늘리지 않는다.",
     "연출 지시는 영어로 쓰고, 아래 한국어 음향·마지막 컷·발화 속도 지시는 원문 그대로 본문 끝에 한 번 넣는다. 발화는 원문의 언어, 화자, 조사, 어미, 문장부호와 필수 표현대로 인용한다. 원문 지문은 영상에서 관찰 가능한 행동으로 옮긴다.",
     "SCENE CONTEXT → ACTIVE REFERENCES → 공간과 FIRST FRAME / BLOCKING → FORMAT MODE와 필요한 카메라·연기 지시 → 타임라인과 AUDIO → POSITIVE LOCKS 순으로 쓴다.",
     "실제로 첨부하는 참조만 ACTIVE REFERENCES에 쓴다. 첫 컷에서 쓰는 장소나 스타트 이미지의 역할은 자료의 설명을 따른다. 매체별 실제 첨부 순서로 @IMAGE1, @VIDEO1, @AUDIO1 같은 태그를 정하고, 외형·배치·음색·연속성 중 각 참조가 정하는 범위를 한 줄로 제한한다.",

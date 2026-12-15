@@ -26,6 +26,7 @@ for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':98, '2-
     const p = StudioShotPlan.build(episode, key, group);
     assert.deepEqual(p.errors, [], group.id);
     assert.equal(p.prompt, group.text);
+    assert.match(p.prompt, /16:9 · 720p · (?:오디오 켬|Audio ON)/);
     assert.equal(p.shots[0].start, group.lead_in_seconds);
     assert.ok(Math.abs(p.shots.at(-1).end + group.lead_out_seconds - p.duration) < .001);
     const shots = group.shot_ids.filter((id, index) => index === 0 ||
@@ -87,6 +88,7 @@ const fresh = draft({number:'4-1', title:'리허설', paragraphs:[
 const plans = fresh.team_prompt_groups.map(g => StudioShotPlan.build(fresh, '4-1', g));
 assert.deepEqual(plans.map(p => p.id), ['E4-1-S01-G01', 'E4-1-S02-G01']);
 assert.deepEqual(plans.map(p => p.errors), [[], []]);
+assert.ok(plans.every(p => p.prompt.includes('16:9 · 720p · Audio ON')));
 assert.ok(plans[0].warnings.some(w => w.includes('@IMAGE3')));
 const manual = StudioShotPlan.build(fresh, '4-1', fresh.team_prompt_groups[0], plans[0].prompt + '\n@IMAGE3 = 강의실');
 assert.deepEqual(manual.errors, []);

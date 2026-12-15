@@ -530,7 +530,7 @@
       : 'Timed multishot, ' + total + 's total. Cut only where HARD CUT is marked. CONTINUE keeps the same take.';
     const speech = stages.some(stage => stage.item.conti.dialogue.length);
     const blocks = [
-      ['Happy Wan · 16:9 · 1080p · Audio ON · ' + total + 's'],
+      ['Happy Wan · 16:9 · 720p · Audio ON · ' + total + 's'],
       ['SCENE CONTEXT', scene.id.split('-S')[0].slice(1) + '화 · ' + scene.title, location,
         ...(scene.blockingNotes || [])],
       activeLines.length && ['ACTIVE REFERENCES', ...activeLines],

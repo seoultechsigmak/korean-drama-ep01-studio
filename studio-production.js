@@ -4,6 +4,8 @@
   const local = 'http://127.0.0.1:48317';
   const pages = 'https://seoultechsigmak.github.io';
   const onPC = location.origin === local;
+  const onMac = /Mac/.test(navigator.platform);
+  const start = onMac ? '제작실_시작.command' : '제작실_시작.cmd';
   const reviewed = new Set(), edits = new Map();
   const el = (type, text, cls) => {
     const node = document.createElement(type);
@@ -18,8 +20,10 @@
     return b;
   };
   const revision = g => {
+    // Keep existing browser drafts keyed to the previous template header.
+    const original = g.text.replace(/16:9 · 720p (?=· (?:Audio ON|오디오 켬))/, '16:9 · 1080p ');
     let hash = 2166136261;
-    for (let i = 0; i < g.text.length; ++i) hash = Math.imul(hash ^ g.text.charCodeAt(i), 16777619);
+    for (let i = 0; i < original.length; ++i) hash = Math.imul(hash ^ original.charCodeAt(i), 16777619);
     return 'production-edit:' + g.id + ':' + (hash >>> 0);
   };
   function edited(g) {
@@ -28,14 +32,14 @@
     if (!edits.has(key)) {
       try {
         const value = localStorage.getItem(key);
-        if (value !== null) edits.set(key, value);
+        if (value !== null) edits.set(key, value.replace(/16:9 · 1080p (?=· (?:Audio ON|오디오 켬))/, '16:9 · 720p '));
       } catch {}
     }
     return edits.has(key) ? {...g, text: edits.get(key), text_url: ''} : g;
   }
   let session;
   async function post(action, data = {}, file) {
-    if (!onPC) throw Error('이 PC에서 제작실_시작.cmd를 열어 주세요.');
+    if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) session = (await (await fetch('/api/session', {cache:'no-store'})).json()).token;
     const headers = {'X-Studio-Token': session};
     if (file) headers['X-Name'] = encodeURIComponent(file.name);
@@ -46,7 +50,7 @@
         method: 'POST', headers, body: file || JSON.stringify(data)
       });
     } catch {
-      throw Error('로컬 제작실 연결이 끊겼습니다. 제작실_시작.cmd를 연 뒤 진행 내역을 확인하세요.');
+      throw Error('로컬 제작실 연결이 끊겼습니다. ' + start + '를 연 뒤 진행 내역을 확인하세요.');
     }
     if (response.status === 403) {
       session = null;
@@ -120,7 +124,7 @@
 
   function handoff(plans) {
     const body = modal('이 PC에서 생성 검토');
-    body.append(el('p', '제작실_시작.cmd를 먼저 실행하세요. 이 PC의 제작실에서 선택한 묶음과 수정본을 검토하고 승인할 수 있습니다.'));
+    body.append(el('p', start + '를 먼저 실행하세요. 이 컴퓨터의 제작실에서 선택한 묶음과 수정본을 검토하고 승인할 수 있습니다.'));
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
       const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) + '&tab=prompts#review', '_blank');
@@ -135,6 +139,21 @@
     }, 'primary'));
   }
 
+  function configureMac() {
+    const box = modal('Mac 생성 설정');
+    const note = el('p', '연결한 힉스필드 계정에서 크레딧을 사용할 프로젝트와 Mac에 영상을 저장할 폴더를 선택합니다. 힉스필드 폴더와 영상은 최종 승인 후 생성됩니다.');
+    const select = button('프로젝트와 저장 폴더 선택', async () => {
+      select.disabled = true;
+      note.textContent = '힉스필드 연결을 확인 중입니다. Mac의 선택 창에서 프로젝트와 저장 폴더를 지정하세요.';
+      try {
+        const r = await post('configure');
+        note.textContent = [r.workspace, r.project, r.output].join(' · ');
+      } catch (err) { note.textContent = err.message; }
+      finally { select.disabled = false; }
+    }, 'primary');
+    box.append(note, select);
+  }
+
   function review(plans) {
     if (!onPC) return handoff(plans);
     const box = modal('3　힉스필드 생성 검토');
@@ -144,7 +163,7 @@
     const check = button('폴더와 예상 비용 확인', prepare, 'primary');
     const shots = plans.reduce((a, p) => a + p.shots.length, 0);
     box.append(el('strong', plans[0].episode + '화 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
-      el('p', 'Happy Wan · 1080p · 16:9 · 오디오 포함 · 생성 길이는 초 단위로 올립니다.', 'prod-meta'));
+      el('p', 'Happy Wan · 720p · 16:9 · 오디오 포함 · 생성 길이는 초 단위로 올립니다.', 'prod-meta'));
     const all = new Set(plans.map(p => p.id));
     for (const p of plans) {
       const row = el('section', undefined, 'prod-entry');
@@ -175,6 +194,7 @@
       problems.push(...p.errors.map(err => p.id + ' · ' + err));
       box.append(row);
     }
+    if (onMac) box.append(el('p', '처음 조회할 때 Mac에서 힉스필드 프로젝트와 저장 폴더를 선택하세요. 프롬프트 탭의 ‘Mac 생성 설정’에서 변경할 수 있습니다.', 'prod-meta'));
     box.append(el('p', '조회 단계에서는 폴더를 만들거나 힉스필드에 자료를 보내지 않습니다.', 'prod-meta'));
     if (problems.length) {
       for (const msg of problems) box.append(el('p', msg, 'prod-warn'));
@@ -196,9 +216,12 @@
             r.attachment = cache.get(f);
           }
         }
-        const q = await post('prepare', {reviewed:true, plans});
+        const q = await post('prepare', {reviewed:true, plans, resolution:'720p', aspect_ratio:'16:9'});
+        if (q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
+          throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
+        }
         if (!d.open) return;
-        answer.replaceChildren(el('strong', q.project), el('p', q.output, 'prod-meta'));
+        answer.replaceChildren(el('strong', [q.workspace, q.project].filter(Boolean).join(' · ')), el('p', q.output, 'prod-meta'));
         for (const line of q.lines) {
           answer.append(el('p', (line.newFolder ? '폴더 생성' : '기존 폴더') + ' · ' + line.original + ' · ' + line.cost + ' 크레딧'));
           const p = plans.find(p => p.id === line.id);
@@ -330,6 +353,7 @@
       setTab('previs');
     }), toggle, go);
     if (onPC) actions.append(button('진행 내역', historyPanel));
+    if (onPC && onMac) actions.append(button('Mac 생성 설정', configureMac));
     update();
   }
 
