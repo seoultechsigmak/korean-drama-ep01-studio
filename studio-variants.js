@@ -271,7 +271,41 @@
 
   const migrate = (group,text,old) => upgrade(group,text,old).text;
 
+  // A visible object is a blocking instruction. Only an identified design
+  // needs an extra image. A recurring prop keeps its identity across scenes.
+  const pencilCase='트랑의 동물 모양 필통 · 부드러운 천으로 된 동물 모양 지퍼 필통 한 개. 지퍼는 닫힌 상태.';
+  const heroProps={
+    'E2-1-S01':['필통',pencilCase],
+    'E2-1-S02':['선생님노트북','김 선생님 노트북 · 무광 회색 노트북 한 대. 닫힌 윗덮개에 작은 흰 이름표 하나. 검은 글씨로 정확히 “김 선생님”만 선명하게 표시.'],
+    'E2-1-S03':['책','장홍의 책 · 닫힌 책 한 권. 무지 표지에 검은 잉크로 정확히 “張弘” 두 글자만 선명하게 표시.'],
+    'E2-1-S04':['필통',pencilCase]
+  };
+  const sheetHistory=new WeakMap();
   function carry(raw, limit, cuts = [], scenes = []) {
+    const current=assemble(raw,limit,cuts,scenes,false);
+    // Rebuild the retired layout only to recover existing browser drafts.
+    let previous;
+    if(cuts.length)current.forEach((g,i)=>sheetHistory.set(g,()=>
+      (previous ||= assemble(raw,limit,cuts,scenes,true))[i]));
+    return current;
+  }
+
+  function migrateSheet(g,read) {
+    const old=sheetHistory.get(g)?.();
+    const sheet=old?.references.find(r=>r.autoSheet);
+    if(!sheet)return null;
+    const value=read(old);
+    if(value==null)return null;
+    const row=old.text.split('\n').find(l=>l.startsWith(sheet.tag+' = '));
+    const draft=value.split(/\r?\n/).filter(l=>l!==row).join('\n');
+    // A user-written definition remains a custom reference. Never silently
+    // reinterpret its slot as a cast member if the generated sheet disappears.
+    const before={...old,references:old.references.filter(r=>!r.autoSheet).map(r=>
+      r.legacyKey?{...r,assetKey:r.legacyKey}:r)};
+    return migrate(g,draft,before);
+  }
+
+  function assemble(raw, limit, cuts, scenes, legacy) {
     // Reserve one image slot per cast identity before numbering the carry-over
     // pool. A script may refer to the same actor as both 이준영 and 준영.
     const prepared=root.StudioCast ? raw.map(g=>({...g,references:(g.references||[]).map(r=>{
@@ -297,10 +331,13 @@
       const references = t.references.filter(r=>r.depends_on_group);
       const pending = [...props.get(t.scene_id)];
       const inventory = t.references.filter(r=>!r.depends_on_group && !isVoice(r));
-      // A single scene prop sheet keeps all handheld objects consistent
-      // without using an image slot for every pencil or book in a classroom.
-      if (pending.length && !t.previousId) inventory.push({kind:'image', role:'prop',
-        label:'소품 시트 · '+pending.join(', '), status:'pending_reference', url:'', filename:''});
+      const hero=heroProps[t.scene_id];
+      if (!t.previousId && pending.length) {
+        const label=legacy ? '소품 시트 · '+pending.join(', ') :
+          (hero && pending.includes(hero[0]) ? hero[1] : '');
+        if(label)inventory.push({kind:'image', role:'prop',label,autoSheet:legacy,
+          status:'pending_reference',url:'',filename:''});
+      }
       for (const r of inventory) {
         const key = refKey(r);
         if (!images.has(key)) {
@@ -386,6 +423,6 @@
     return root.StudioStaging ? root.StudioStaging.compile(data,original,result,selected) : result;
   }
 
-  root.StudioVariants = {groups, plans, carry, refKey, migrate, voiced, classify, model,
+  root.StudioVariants = {groups, plans, carry, refKey, migrate, migrateSheet, voiced, classify, model,
     regularVoice, applyVoices, siblings:g=>siblings.get(g)};
 })(typeof window !== 'undefined' ? window : globalThis);

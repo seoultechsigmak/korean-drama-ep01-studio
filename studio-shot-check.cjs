@@ -240,14 +240,14 @@ for (const limit of [30,45]) {
   assert.ok(school.some(g=>g.text.includes('대사 · 화면 밖 (화면 밖) “조심해요!”')));
 }
 const source = StudioVariants.groups(ep,'2-2',45);
-const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE9 = 펜\n@AUDIO5 = 보조 음색'}:g;
+const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE8 = 펜\n@AUDIO5 = 보조 음색'}:g;
 const [later] = StudioVariants.plans(ep,'2-2',source,[source[1]],priorEdit);
 assert.deepEqual(later.errors,[]);
 assert.ok(!later.prompt.includes('보조 음색'));
 assert.ok(later.refs.find(r=>r.role==='audio' && r.url && r.character==='루카스'));
-assert.ok(later.refs.find(r=>r.tag==='@IMAGE9' && !r.url));
+assert.ok(later.refs.find(r=>r.tag==='@IMAGE8' && !r.url));
 assert.match(later.prompt,/@AUDIO\d+ = 루카스/);
-assert.match(later.prompt,/@IMAGE9 = /);
+assert.match(later.prompt,/@IMAGE8 = /);
 assert.ok(StudioShotPlan.build(ep,'2-2',source[1],source[1].text.replaceAll('@IMAGE1','')).errors.length);
 assert.equal(StudioVariants.migrate(source[1],source[1].sourceGroup.text+'\n추가 지시'),source[1].text+'\n추가 지시');
 const cafe = StudioVariants.groups(episodes['2-1'],'2-1',30);
@@ -257,7 +257,7 @@ assert.doesNotMatch(fourth.text,/@AUDIO\d+ = (나디아|트랑|장홍)/);
 const oldCopy = StudioVariants.migrate(fourth, fourth.previousTemplate.text+'\n추가 지시', fourth.previousTemplate);
 assert.equal(oldCopy,fourth.text+'\n추가 지시');
 const oldManual = StudioVariants.migrate(source[0],source[0].previousTemplate.text+'\n@IMAGE8 = 수첩',source[0].previousTemplate);
-assert.match(oldManual,/@IMAGE9 = 수첩/);
+assert.match(oldManual,/@IMAGE8 = 수첩/);
 const [edited] = StudioVariants.plans(episodes['2-1'],'2-1',cafe,[fourth],g=>({...g,
   text:g.text.replace('Spoken once by 아델:', 'Spoken once by 미오, off screen:')+'\n@AUDIO6 = 아델 음성'}));
 assert.deepEqual(edited.errors,[]);

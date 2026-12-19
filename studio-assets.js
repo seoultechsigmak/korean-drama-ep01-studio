@@ -17,7 +17,7 @@
     return plans;
   }
   const id = (p,r) => [p.episode,r.category,r.castKey || r.character || r.assetKey || r.label,r.wardrobe||'',
-    r.castSha256 || (r.character ? r.url : (!r.url ? p.scene : r.url))].join('|');
+    r.castSha256 || (r.character || r.category==='prop' ? r.url : (!r.url ? p.scene : r.url))].join('|');
 
   function panel({box, plans, post, el, button, answer}) {
     const entries = new Map();
@@ -34,7 +34,7 @@
     const boards=items.filter(e=>e.r.previsSheet);
     const rows=items.filter(e=>!e.r.previsSheet);
     const needVoice = rows.some(({r})=>r.role==='audio' && auto(r));
-    assets.append(el('h3','01　에셋 준비'),el('p','공통 캐릭터시트와 v3 음성을 사용합니다. 새 의상이 필요할 때만 인물별로 변경을 선택하세요. 미등록 인물과 소품은 승인 후 준비합니다. 장소 사진과 구도표는 원본 그대로 첨부합니다.','prod-meta'));
+    assets.append(el('h3','01　에셋 준비'),el('p','공통 캐릭터시트와 v3 음성을 사용합니다. 새 의상이 필요할 때만 인물별로 변경을 선택하세요. 일상 소품의 위치와 동작은 구도표로 지시합니다. 지정한 소품만 회색 배경에 한 개씩 정사각형으로 생성합니다. 장소 사진과 구도표는 원본 그대로 첨부합니다.','prod-meta'));
     const native = [...new Set(plans.flatMap(p=>p.nativeSpeakers||[]))];
     assets.append(el('p','프리비즈 구도표 '+boards.length+'장 · 변경된 동선과 물건의 시작·끝 상태 포함 · 각 묶음에서 미리보기 가능','prod-meta'));
     if (native.length) assets.append(el('p','모델 기본 음성 · '+native.join(', ')+' — 한 묶음에서만 말해 별도 음성 파일이나 목소리 선택이 필요 없습니다.','prod-meta'));
@@ -68,6 +68,7 @@
       const details=el('details');
       const summary=el('summary');
       details.append(summary);
+      if(type==='prop')details.append(el('p','Nano Banana 3 · 1K · 1:1 · 물건 하나의 전체 형태와 재질을 보여 주세요. 인물, 손, 로고, 장소 배경은 제외합니다. 대본에 필요한 글씨와 사진 속 인물만 허용합니다.','prod-meta'));
       function updateCount(){
         const count=group.filter(e=>!files.has(e.key) && (auto(e.r)||e.change?.checked||
           (!e.change && e.text?.value.trim()))).length;
@@ -124,6 +125,9 @@
           if (type==='character') {
             text.value = r.castKey ? r.wardrobe : ('이번 회차의 배경은 '+(r.background||[...scenes.values()].join(', '))+
               '. 대본의 의상을 따르세요. 명시가 없으면 계절과 장소에 맞는 자연스러운 일상복 한 벌을 유지하세요. '+r.wardrobe).slice(0,1400);
+          } else if (type==='prop') {
+            text.value=r.url?'':r.label;
+            text.placeholder='소품 한 개의 모양, 색, 재질, 필수 표기';
           } else if (!r.url) {
             const first=plans.find(p=>entry.refs.some(x=>p.refs.includes(x)));
             text.value=(r.label+' · '+[...scenes.values()][0]+
@@ -149,7 +153,7 @@
           clear.hidden=!f;
           tag.textContent=f?'첨부 · '+f.name:r.realLocation?(r.url?'등록 사진':r.locationPhoto?'힉스필드 사진':'파일명 자동 조회'):
             entry.select?'Seed Audio':r.castKey && !entry.change?.checked?'공통 원본 · '+r.filename:
-            auto(r)||entry.change?.checked||entry.text?.value.trim()?'Seedream 5.5 · 1K':'기존 파일';
+            auto(r)||entry.change?.checked||entry.text?.value.trim()?(type==='prop'?'Nano Banana 3 · 1K · 1:1':'Seedream 5.5 · 1K'):'기존 파일';
           if(entry.player){
             entry.player.hidden=!!f;
             if(f)entry.player.pause();

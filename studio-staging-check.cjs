@@ -21,6 +21,26 @@ const make=(k,n,chosen=groups(k,n),edited=g=>g)=>StudioAssets.directions(data[k]
   StudioVariants.plans(data[k],k,groups(k,n),chosen,edited));
 const copy=p=>JSON.parse(JSON.stringify(p,(k,v)=>k==='board'?undefined:v));
 const crypto=require('node:crypto'), path=require('node:path');
+// Revised drafts retain their dialogue and custom inputs, but not retired scene collages.
+for(const limit of [30,45]){
+  for(const k of Object.keys(data))for(const g of groups(k,limit)){
+    assert.ok(!g.text.includes('소품 시트 · '));
+    const upgraded=StudioVariants.migrateSheet(g,old=>old.text+'\n수동 연출 유지');
+    if(upgraded!==null)assert.equal(upgraded,g.text+'\n수동 연출 유지');
+  }
+  const p=make('2-1',limit);
+  const props=n=>p.filter(x=>x.scene===n).flatMap(x=>x.refs.filter(r=>r.category==='prop'));
+  const names=n=>new Set(props(n).map(x=>x.assetKey));
+  assert.equal(names(1).size,1);
+  assert.deepEqual(names(1),names(4));
+  assert.ok(props(1)[0].label.includes('동물 모양 필통'));
+  assert.ok(props(2)[0].label.includes('“김 선생님”'));
+  assert.ok(props(3)[0].label.includes('“張弘”'));
+  assert.equal(props(5).length+props(6).length,0);
+  assert.equal(new Set(p.flatMap(x=>x.refs.filter(r=>r.category==='prop').map(x=>x.assetKey))).size,3);
+  assert.ok(p.every(x=>x.prompt.includes('Use unbranded objects')));
+  assert.ok(make('2-3',limit).some(x=>x.refs.some(r=>r.category==='prop'&&r.label.includes('가족사진'))));
+}
 const catalog=StudioCastCatalog;
 assert.equal(catalog.version,1);
 assert.ok(html.indexOf('src="studio-cast-catalog.js')>0);

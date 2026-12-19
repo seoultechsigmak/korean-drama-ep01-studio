@@ -32,6 +32,9 @@
     if (!edits.has(key)) {
       try {
         let value = localStorage.getItem(key);
+        if (value===null && Object.keys(localStorage).some(k=>k.startsWith('production-edit:'+g.id+':'))) {
+          value=StudioVariants.migrateSheet(g,old=>localStorage.getItem(revision(old)));
+        }
         if (value === null && g.previousCastText) {
           value = localStorage.getItem(revision({...g,text:g.previousCastText}));
         }
@@ -72,7 +75,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -298,7 +301,7 @@
         // The server accepts only the local attachment token, never client paths or a
         // full scene graph. Keep the latter with the reviewer on this computer.
         const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
-        const q = await post('prepare', {workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
+        const q = await post('prepare', {workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
         if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
         }

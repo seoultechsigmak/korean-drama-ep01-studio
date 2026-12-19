@@ -117,6 +117,9 @@
         const rules=['PREVIS / '+p.id, ...notes,
           'Use '+[...locs].join(', ')+' for the real location and '+boardTag+' for this segment. Follow its numbered panels in time order as live action. Never show the grid, labels, blocks or photographic bystanders. On cast sheets with a right-hand close-up, use only that portrait for facial identity and the left full-body views for build and clothes. Never reproduce face masks from a sheet.',
           'The following reviewed staging overrides conflicting camera, position and movement notes. Keep screen direction, eyelines, paths, handedness and prop marks. No mirroring, resets or unmotivated jumps. Keep all scripted dialogue and timing.',
+          'Use unbranded objects. Prop references specify appearance only. Do not reproduce studio backdrops or add objects. Keep the scripted lettering exact, only on the designated object.',
+          ...(g.scene_id==='E2-1-S02'?['Only the laptop by the restroom has the label 김 선생님. Leave the other laptops unlabelled.']:[]),
+          ...(g.scene_id==='E2-1-S05'?['Use one logo-free World Cup style football throughout.']:[]),
           root.StudioStageText.describe(board.scene,board.entries)];
         const tail=root.StudioPromptFinish?.instructions;
         const pos=tail&&prompt.lastIndexOf(tail);
