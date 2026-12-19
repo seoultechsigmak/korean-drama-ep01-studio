@@ -4,7 +4,7 @@
   const title = n => n === 30 ? 'Muse Video 2.0' : 'Happy Wan';
   const labels = {character:'인물·의상',location:'장소',voice:'음성',prop:'소품',etc:'기타'};
   const files = new Map();
-  const auto = r => !r.url || r.category === 'character';
+  const auto = r => !r.previsSheet && !r.realLocation && (!r.url || r.category === 'character');
   function directions(data,plans) {
     // Bind clothing to the screenplay, independent of whether a single group or the whole episode is selected.
     const scenes=data.script?.scenes||[];
@@ -34,10 +34,13 @@
       entry.scenes.set(p.scene, p.sceneTitle || 'S#'+p.scene);
     }
     const assets = el('section', undefined, 'prod-assets');
-    const rows = [...entries.values()];
+    const items = [...entries.values()];
+    const boards=items.filter(e=>e.r.previsSheet);
+    const rows=items.filter(e=>!e.r.previsSheet);
     const needVoice = rows.some(({r})=>r.role==='audio' && !r.url);
-    assets.append(el('h3','01　에셋 준비'),el('p','기존 인물 사진으로 회차 의상을 만들고, 빠진 장소와 소품을 채웁니다. 직접 첨부한 파일은 그대로 사용합니다.','prod-meta'));
+    assets.append(el('h3','01　에셋 준비'),el('p','기존 인물 사진으로 의상을 준비합니다. 등록한 장소 사진과 검토한 구도표는 원본 그대로 첨부합니다. 등록되지 않은 장소는 같은 이름의 힉스필드 사진을 찾고, 없으면 첨부를 요청합니다.','prod-meta'));
     const native = [...new Set(plans.flatMap(p=>p.nativeSpeakers||[]))];
+    assets.append(el('p','프리비즈 구도표 '+boards.length+'장 · 변경된 동선과 물건의 시작·끝 상태 포함 · 각 묶음에서 미리보기 가능','prod-meta'));
     if (native.length) assets.append(el('p','모델 기본 음성 · '+native.join(', ')+' — 한 묶음에서만 말해 별도 음성 파일이나 목소리 선택이 필요 없습니다.','prod-meta'));
     const picks=[];
     let list;
@@ -69,7 +72,7 @@
       const details=el('details');
       const count=group.filter(e=>auto(e.r)).length;
       details.append(el('summary', labels[type]+' '+group.length+'개 · '+(count?'생성 예정 '+count+'개':'등록 자료 사용')));
-      if(type==='voice'&&count) details.open=true;
+      if((type==='voice'&&count)||type==='location') details.open=true;
       for (const entry of group) {
         const {r,key,scenes}=entry;
         const row=el('div',undefined,'asset-row');
@@ -77,7 +80,18 @@
         const name = el('strong', caption);
         const tag = el('small', '', 'asset-mode');
         row.append(name,tag,el('p',[...scenes.keys()].map(n=>'S#'+n).join(' · '),'prod-meta'));
-        if (type!=='voice') {
+        if (r.realLocation) {
+          if(r.lookupTitle)row.append(el('p','Assets › 2. Locations에서 ‘'+r.lookupTitle+'’와 이름이 같은 사진을 찾습니다. 다른 이름이라면 직접 첨부해 주세요.','prod-meta'));
+          if(r.url||r.locationPhoto)row.append(button('장소 사진 보기', async()=>{
+            if(row.querySelector('img')){row.querySelector('img').remove();return;}
+            try {
+              const img=new Image();img.alt=caption;img.referrerPolicy='no-referrer';
+              img.style.cssText='width:100%;max-height:300px;object-fit:contain';
+              img.src=r.url||(await post('location',{name:r.locationPhoto})).url;
+              row.append(img);
+            } catch(e){answer.replaceChildren(el('p',e.message,'prod-warn'));}
+          }));
+        } else if (type!=='voice') {
           const text=el('textarea');
           text.rows=2;
           text.maxLength=1500;
@@ -111,7 +125,7 @@
         const sync=()=>{
           const f=files.get(key);
           clear.hidden=!f;
-          tag.textContent=f?'첨부 · '+f.name:entry.select?'Seed Audio':auto(r)||entry.text?.value.trim()?'Seedream 5.5 · 1K':'기존 파일';
+          tag.textContent=f?'첨부 · '+f.name:r.realLocation?(r.url?'등록 사진':r.locationPhoto?'힉스필드 사진':'파일명 자동 조회'):entry.select?'Seed Audio':auto(r)||entry.text?.value.trim()?'Seedream 5.5 · 1K':'기존 파일';
           if(entry.text)entry.text.disabled=!!f;
           if(entry.select)entry.select.disabled=!!f;
           answer.replaceChildren();
@@ -139,7 +153,18 @@
         if (locked) {input.dataset.before=String(input.disabled);input.disabled=true;}
         else input.disabled=input.dataset.before==='true';
       }},
-      async apply(){
+      async apply(stillOpen=()=>true){
+        let completed=0;
+        for(const {r,refs} of boards) {
+          if(!stillOpen())throw Error('검토가 종료되었습니다.');
+          answer.replaceChildren(el('p','프리비즈 구도표를 준비하고 있습니다. '+(++completed)+' / '+boards.length));
+          const file=await StudioStaging.fileFor(r);
+          if(!stillOpen())throw Error('검토가 종료되었습니다.');
+          const {attachment}=await post('attachment',{},file);
+          if(!attachment)throw Error('구도표 첨부가 완료되지 않았습니다.');
+          for(const ref of refs)ref.attachment=attachment;
+        }
+        answer.replaceChildren(el('p','장소 사진과 자료, 폴더, 비용을 확인하고 있습니다…'));
         for (const {r,key,select} of rows) if(select&&!files.has(key)&&!select.value)
           throw Error((r.character||r.label)+' 목소리를 선택하거나 음성을 첨부하세요.');
         for(const {refs,key,select,text} of rows){

@@ -1322,5 +1322,5 @@
         ctx.restore();
     }
 
-    window.StudioPrevisPlayer = { mount, drawStill };
+    window.StudioPrevisPlayer = { mount, drawStill, actorPose, propPose, cameraView };
 })();

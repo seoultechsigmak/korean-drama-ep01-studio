@@ -618,7 +618,7 @@
         scene.blockingNotes = ['Keep the rain visible beyond the library entrance. As they leave, 트랑 and 시우 share one umbrella. Follow the scripted reveal of the umbrella.'];
       }
       if (scene.shortTitle === '과기대 근처 카페 / 낮' && parsed.notes.some(n => n.includes('아델과 루카스와 좀 떨어져'))) {
-        scene.blockingNotes = ['Keep the students at their own table. The separate table and chair they point to are across the café, beyond arm’s reach. Place the unattended laptop near the restroom, away from 아델 and 루카스.'];
+        scene.blockingNotes = ['Keep the students at their own table. The separate table and chair they point to are across the café, beyond arm’s reach. Keep the labelled teacher’s laptop by the restroom. The unattended laptop and phone stay on the other two tables.'];
       }
       if (scene.shortTitle.startsWith('에필로그') && parsed.notes.some(n => n.includes('멀리 있는 가방'))) {
         scene.blockingNotes = ['Outside the library, 트랑 and 나디아 sit side by side in the selfie frame. Keep 나디아’s bag on a distant chair in sight. 트랑 points across to it on the scripted cue.'];

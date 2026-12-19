@@ -298,6 +298,7 @@
   // Include supplemental files added in the editor, even when only the next
   // generation is selected. Reserve the old slots before allocating new ones.
   function plans(data, episode, all, chosen, edited) {
+    const original = all;
     all = applyVoices(all,g=>edited(g).text);
     const selected = new Set(chosen.map(g => g.id));
     const scenes = new Set(chosen.map(g => g.scene_id));
@@ -322,7 +323,7 @@
         aliases.set(r.tag, ref.tag);
         active.add(ref.tag);
       }
-      if (!selected.has(g.id)) continue;
+      if (!root.StudioStaging && !selected.has(g.id)) continue;
       p.prompt = replaceTags(p.prompt, aliases);
       const assets = [...pool.IMAGE.values(),...pool.AUDIO.values()];
       const missing = assets.filter(r => !active.has(r.tag));
@@ -339,7 +340,7 @@
       }
       result.push(p);
     }
-    return result;
+    return root.StudioStaging ? root.StudioStaging.compile(data,original,result,selected) : result;
   }
 
   root.StudioVariants = {groups, plans, carry, refKey, migrate, voiced, classify, model,

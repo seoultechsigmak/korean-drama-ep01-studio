@@ -28,6 +28,13 @@
     store:'올리브영',institute:'국제관',field:'운동장벤치',avenue:'향학로',lobby:'기숙사 로비',concert:'카페 공연'};
   function references(scene) {
     const key = site(scene);
+    // A generic set (a counter, corridor, lobby, etc.) is not evidence that
+    // the script is set at a particular photographed address.
+    const title=scene.title||'';
+    const match={store:/올리브영/,lobby:/기숙사|생활관/,institute:/국제교류|국제관/,
+      lawn:/붕어방/,cafe:/카페|커피숍/,canteen:/학생\s*식당|구내식당/,pond:/붕어방/,
+      dorm:/생활관|기숙사|에필로그|유튜브/,classroom:/강의실|교실/};
+    if(match[key]&&!match[key].test(title))return [];
     if(privatePhotos[key])return [{label:privatePhotos[key],private:true}];
     if (key==='hallway' && !/기숙사|생활관/.test(scene.title)) return [];
     const library = root.StudioReferenceLibrary || [];

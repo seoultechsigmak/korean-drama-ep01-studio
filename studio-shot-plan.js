@@ -6,7 +6,7 @@
   const cut = /^CUT\s+(\d+)\s*\[\s*(\d+(?:\.\d+)?)\s*[-–—~]\s*(\d+(?:\.\d+)?)\s*초\s*\]/i;
   const shot = /^(\d+(?:\.\d+)?)\s*[-–—~]\s*(\d+(?:\.\d+)?)\s*s\s*[-–—:]\s*(?:(HARD CUT to|CONTINUE)\s+)?SHOT\s+(\d+)\b/i;
   function timeline(text, errors) {
-    const shots = [];
+    const shots = [], ranges = [];
     let intervals = 0;
     for (const line of text.split(/\r?\n/).map(s => s.trim())) {
       const legacy = cut.exec(line);
@@ -34,9 +34,10 @@
         }
         shots.push({ num, start, end });
       }
+      ranges.push({num,start,end,keep});
       intervals++;
     }
-    return { shots, intervals };
+    return { shots, intervals, ranges };
   }
 
   function planShots(plan, group) {
@@ -168,5 +169,5 @@
     return plan;
   }
 
-  root.StudioShotPlan = { build };
+  root.StudioShotPlan = { build, timeline };
 })(typeof window !== 'undefined' ? window : globalThis);

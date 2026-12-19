@@ -1,0 +1,173 @@
+// Compose the actual submission from the same cut instances as the review player.
+// No network or paid work here. Only the loopback review can materialize files.
+(function(root){
+  'use strict';
+  const version='previs-v1';
+  const image=r=>r.role==='image'||r.role==='start_image';
+  const stripTitle=t=>String(t||'').replace(/^S#\d+[. ·]+/i,'').replace(/\s*\/\s*(낮|밤|오전|오후|저녁|아침|해질녘|새벽|D|N)\s*$/i,'').trim();
+  const digest=url=>url?.match(/-([a-f0-9]{12})\.\w+$/i)?.[1]||url;
+  const promptTag=/@IMAGE\d+/gi;
+  // Older episodes have editorial direction baked into their prompt cards.
+  // Remove superseded *template* camera notes only, preserving dialogue and edits.
+  const oldCamera=/^(?:(?:공간 배치|렌즈와 높이|첫 화면 인물|구도·앵글|화면 구성|카메라|화면 위치|시작 화면|중간 화면|끝 화면|자리 기준|컷 중간 시점의 화면 배치|촬영 설정):|카메라 · )/;
+  function clean(text,group) {
+    const source=new Set(group.text.split(/\r?\n/));
+    return text.split(/\r?\n/).filter(line=>!source.has(line)||!oldCamera.test(line))
+      .map(line=>source.has(line)?line.replace(/^(CUT \d+ \[[^\]]+\] · \S+) — .+$/,'$1'):line).join('\n');
+  }
+  function stageEntries(g,p,plan,cuts,parts) {
+    const times=root.StudioShotPlan.timeline(p.prompt,[]).ranges;
+    if(times.length!==g.shot_ids.length)throw Error('편집한 구간 수와 프리비즈 컷 수가 다릅니다. 시간 표기를 복원해 주세요.');
+    const entries=g.shot_ids.map((id,j)=>{
+      const cut=cuts.get(id);
+      if(!cut||cut.sceneId!==g.scene_id)throw Error(id+'의 프리비즈가 없습니다. 대본을 다시 불러오세요.');
+      let from=0,to=1;
+      if(id===g.continuation_shot_id){
+        const spans=parts.get(id);
+        if(!spans||spans.length!==2||!spans.every(n=>n>0))throw Error('연속 셀카의 분할 구간을 확인하세요.');
+        const split=spans[0]/(spans[0]+spans[1]);
+        if(g.continuation_part===1)to=split;else from=split;
+      }
+      return {cut,index:j+1,start:times[j].start,end:times[j].end,from,to};
+    });
+    const scene=plan.scenes.find(s=>s.id===g.scene_id);
+    if(!scene||!entries.length)throw Error('씬 배치를 찾지 못했습니다. 프리비즈를 다시 확인하세요.');
+    return {scene:{id:scene.id,title:scene.title,stage:scene.stage},entries};
+  }
+  function photosFor(scene,refs) {
+    const results=root.StudioLocations.references(scene).map(r=>r.private?
+      {label:r.label,locationPhoto:r.label,url:''}:{label:r.label,url:r.url});
+    if(!results.length) {
+      for(const r of refs)if(r.category==='location'&&r.url)results.push({label:r.label,url:r.url});
+    }
+    if(!results.length) {
+      const title=stripTitle(scene.title);
+      results.push({label:title,lookupTitle:title,url:''});
+    }
+    return results;
+  }
+
+  function compile(data,groups,plans,selected){
+    const plan=data.previs_plan||data.review_plan;
+    const cuts=new Map((plan?.cuts||[]).map(c=>[c.id,c]));
+    const lookup=new Map(groups.map(g=>[g.id,g]));
+    const parts=new Map();
+    for(const g of groups)if(g.continuation_shot_id){
+      const id=g.continuation_shot_id,i=g.shot_ids.indexOf(id);
+      const t=root.StudioShotPlan.timeline(g.text,[]).ranges[i];
+      if(!parts.has(id))parts.set(id,[]);
+      if(t)parts.get(id)[g.continuation_part-1]=t.end-t.start;
+    }
+    const out=[];
+    let prev,inventory,problem,firstGroup;
+    // Rebuild the same image numbering even when only a later group was selected.
+    // A new portrait is appended after all earlier boards; old tags never shift.
+    for(const p of plans){
+      const g=lookup.get(p.id);
+      if(!g || prev!==g.scene_id){
+        prev=g?.scene_id;inventory=new Map();firstGroup=new Map();problem='';
+      }
+      if(selected.has(p.id))out.push(p);
+      try{
+        if(problem)throw Error(problem);
+        if(!g||!plan)throw Error('검토한 프리비즈가 없어 생성할 수 없습니다.');
+        const board=stageEntries(g,p,plan,cuts,parts);
+        const photos=photosFor(board.scene,p.refs);
+        const aliases=new Map(),locs=new Set(),used=new Set();
+        const bind=(key,r)=>{
+          if(!inventory.has(key)){
+            firstGroup.set(key,p.sequence);
+            inventory.set(key,{...r,tag:'@IMAGE'+(inventory.size+1),assetKey:key});
+          }
+          return inventory.get(key).tag;
+        };
+        const bindPlace=photo=>{
+          const key='PLACE:'+g.scene_id+':'+(digest(photo.url)||photo.locationPhoto||photo.lookupTitle);
+          const tag=bind(key,{...photo,role:'image',realLocation:true,previous:false,category:'location',
+            label:'장소 사진 · '+photo.label});
+          locs.add(tag);
+          return tag;
+        };
+        for(const r of p.refs.filter(image)){
+          if(r.category==='location'){
+            const same=photos.findIndex(photo=>r.url&&digest(photo.url)===digest(r.url));
+            const pick= same>=0?same:photos.findIndex((_,i)=>!used.has(i));
+            if(pick<0)throw Error('장소 참조가 중복됩니다. 사진과 태그를 확인하세요.');
+            aliases.set(r.tag,bindPlace(photos[pick]));used.add(pick);
+          }else{
+            aliases.set(r.tag,bind(r.assetKey,r));
+          }
+        }
+        for(const photo of photos)bindPlace(photo);
+        const boardTag=bind('BOARD:'+p.id,{role:'image',category:'etc',url:'',previous:false,
+          label:'프리비즈 구도표 · S#'+p.scene+' 묶음 '+p.sequence,previsSheet:true,board,boardId:p.id});
+        p.refs=[...[...inventory.values()].map(r=>({...r,inherited:firstGroup.get(r.assetKey)<p.sequence})),
+          ...p.refs.filter(r=>!image(r))];
+        const maximum=p.limit===30?20:50;
+        if(inventory.size>maximum)p.errors.push('구도표와 장소 사진을 포함해 이미지 '+inventory.size+'장입니다. 모델 한도 '+maximum+'장 안에서 묶음을 조정하세요.');
+        p.stageTags=[boardTag];p.stageVersion=version;
+        let prompt=clean(p.prompt,g).replace(promptTag,t=>aliases.get(t.toUpperCase())||t);
+        const notes=[];
+        for(const r of p.refs.filter(r=>r.realLocation||r.previsSheet)){
+          const line=r.tag+' = '+r.label+(r.realLocation?' · actual site, architecture, materials and fixed furnishings only.':
+            r.inherited?' · earlier continuity only. Do not replay.':' · current composition and motion only.');
+          const re=new RegExp('^'+r.tag+'[ \\t]*=[^\\n]*','m');
+          if(re.test(prompt))prompt=prompt.replace(re,()=>line);else notes.push(line);
+        }
+        const rules=['PREVIS / '+p.id, ...notes,
+          'Use '+[...locs].join(', ')+' for the real location and '+boardTag+' for this segment. Follow its numbered panels in time order as live action. Never show the grid, labels, blocks or photographic bystanders. Use the cast and wardrobe references for appearance.',
+          'The following reviewed staging overrides conflicting camera, position and movement notes. Keep screen direction, eyelines, paths, handedness and prop marks. No mirroring, resets or unmotivated jumps. Keep all scripted dialogue and timing.',
+          root.StudioStageText.describe(board.scene,board.entries)];
+        const tail=root.StudioPromptFinish?.instructions;
+        const pos=tail&&prompt.lastIndexOf(tail);
+        const insertAt=pos>=0&&tail?pos:prompt.length;
+        p.prompt=prompt.slice(0,insertAt).trimEnd()+'\n\n'+rules.join('\n')+'\nEND PREVIS\n\n'+prompt.slice(insertAt);
+        if(!rules.at(-1)||/NaN|undefined|Infinity/.test(rules.at(-1)))throw Error('구도 정보에 누락된 값이 있습니다.');
+      }catch(e){
+        problem=e.message;
+        p.errors.push('프리비즈 연결 실패 · '+problem);
+      }
+    }
+    return out;
+  }
+
+  const files=new WeakMap();
+  function fileFor(ref){
+    const board=ref.board;
+    if(!board?.entries?.length)throw Error('구도표 원본이 없습니다. 수정된 제작실에서 다시 확인하세요.');
+    if(!files.has(board)){
+      const work=(async()=>{
+        const canvas=await root.StudioStageBoard.render(board.scene,board.entries);
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.95));
+        canvas.width=canvas.height=0;
+        if(!blob?.size)throw Error('구도표를 만들 수 없습니다.');
+        return new File([blob],ref.boardId+'_previs.jpg',{type:blob.type});
+      })();
+      files.set(board,work);
+      work.catch(()=>files.delete(board));
+    }
+    return files.get(board);
+  }
+  function preview(ref) {
+    const section=document.createElement('details'),head=document.createElement('summary');
+    head.textContent=ref.tag+' · '+ref.label+' 보기';section.append(head);
+    section.ontoggle=async()=>{
+      if(!section.open||section.children.length>1)return;
+      const status=document.createElement('p');status.textContent='구도표를 준비하고 있습니다…';section.append(status);
+      try{
+        const file=await fileFor(ref);
+        if(!section.isConnected)return;
+        const img=new Image();img.alt=ref.label;img.style.cssText='width:100%;height:auto;display:block';
+        const url=URL.createObjectURL(file);
+        img.onload=img.onerror=()=>URL.revokeObjectURL(url);
+        img.src=url;status.replaceWith(img);
+        const save=document.createElement('button');save.type='button';save.textContent='구도표 저장';
+        save.onclick=()=>{const a=document.createElement('a');a.download=file.name;
+          a.href=URL.createObjectURL(file);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);};
+        section.append(save);
+      }catch(e){status.textContent=e.message;}
+    };
+    return section;
+  }
+  root.StudioStaging={compile,fileFor,preview,version};
+})(globalThis);
