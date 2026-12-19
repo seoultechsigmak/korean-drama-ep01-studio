@@ -9,7 +9,7 @@
             <div class="intake-heading">
                 <div>
                     <h2 id="intake-title">대본 등록</h2>
-                    <p>새 회차의 대본을 넣으면 씬별 콘티와 프롬프트를 만들고 프리비즈를 엽니다. 구도와 프롬프트를 확인하고 승인해야 힉스필드 폴더와 영상이 생성됩니다.</p>
+                    <p>대본 하나로 콘티와 프리비즈, 45초·30초 두 버전의 프롬프트를 만듭니다. 구도와 프롬프트를 확인한 뒤 승인한 묶음만 힉스필드에서 생성합니다.</p>
                 </div>
                 <button class="intake-close" type="button" data-close-intake aria-label="대본 등록 닫기">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>

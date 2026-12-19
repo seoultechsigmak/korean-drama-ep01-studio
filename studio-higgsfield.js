@@ -16,6 +16,11 @@
     ...globalThis.StudioPromptFinish.koreanRules,
   ];
 
+  function rulesFor(limit = 45) {
+    return rules.map(line => line.replaceAll('45초', limit + '초')).concat(
+      '같은 씬과 같은 길이 버전에서 직전 실제 영상 하나를 @VIDEO1로 연결한다. 앞 묶음에 첨부했던 이미지와 음성은 모두 같은 태그 번호로 유지하고 새 자료만 이어서 번호를 붙인다. 이전 대사나 동작을 반복하지 않는다.');
+  }
+
   function sceneContext(scene, notes) {
     if (!scene) return "";
     const rows = scene.rows || [];
@@ -63,7 +68,7 @@
     const intro = [
       skillRequest,
       "아래 생성 묶음 하나만 다듬어줘. 씬 전체는 연기와 앞뒤 연결을 파악하는 데 참고해줘.",
-      project + " · " + episode + "화 · " + group.display_name,
+      project + " · " + episode + "화 · " + group.display_name + " · " + (group.limit || 45) + "초 버전",
       "생성 길이 " + group.generation_seconds + "초" +
         (group.lead_in_seconds ? " · 앞 확인 구간 " + group.lead_in_seconds + "초" : "") +
         (group.lead_out_seconds ? " · 마지막 컷 여유 " + group.lead_out_seconds + "초" : ""),
@@ -72,12 +77,12 @@
       "제작 콘티 · 대상 컷만",
       ...flow,
       "작성 기준",
-      ...rules.map(rule => "• " + rule),
+      ...rulesFor(group.limit).map(rule => "• " + rule),
     ];
     if (group.text) intro.push("\n현재 생성 묶음 · 시간과 컷별 발음 참고",
       group.text.replace(globalThis.StudioPromptFinish.instructions, "").trim());
     return intro.join("\n\n") + sceneContext(scene, notes) + (direction || "");
   }
 
-  globalThis.StudioHiggsfield = { skillRequest, rules, sceneContext, formatReferences, groupRequest };
+  globalThis.StudioHiggsfield = { skillRequest, rules, rulesFor, sceneContext, formatReferences, groupRequest };
 })();

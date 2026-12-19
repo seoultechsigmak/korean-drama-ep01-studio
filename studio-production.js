@@ -6,7 +6,8 @@
   const onPC = location.origin === local;
   const onMac = /Mac/.test(navigator.platform);
   const start = onMac ? '제작실_시작.command' : '제작실_시작.cmd';
-  const reviewed = new Set(), edits = new Map();
+  const reviewed = new WeakSet(), edits = new Map();
+  const chosenFiles = new Map();
   const el = (type, text, cls) => {
     const node = document.createElement(type);
     if (text !== undefined) node.textContent = text;
@@ -31,7 +32,11 @@
     const key = revision(g);
     if (!edits.has(key)) {
       try {
-        const value = localStorage.getItem(key);
+        let value = localStorage.getItem(key);
+        if (value === null && g.limit === 45 && g.sourceGroup) {
+          const old = localStorage.getItem(revision(g.sourceGroup));
+          if (old !== null) value = StudioVariants.migrate(g, old);
+        }
         if (value !== null) edits.set(key, value.replace(/16:9 · 1080p (?=· (?:Audio ON|오디오 켬))/, '16:9 · 720p '));
       } catch {}
     }
@@ -127,7 +132,8 @@
     body.append(el('p', start + '를 먼저 실행하세요. 이 컴퓨터의 제작실에서 선택한 묶음과 수정본을 검토하고 승인할 수 있습니다.'));
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
-      const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) + '&tab=prompts#review', '_blank');
+      const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) +
+        '&tab=prompts&limit=' + plans[0].limit + '#review', '_blank');
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local || e.data !== 'studio-ready') return;
@@ -155,14 +161,18 @@
   }
 
   function review(plans) {
+    if (!plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit)) {
+      modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이만 선택하세요.'));
+      return;
+    }
     if (!onPC) return handoff(plans);
     const box = modal('3　힉스필드 생성 검토');
-    const d = dialog, inputs = [], problems = [];
+    const d = dialog, inputs = [], problems = [], fields = new Map();
     const answer = el('section', undefined, 'prod-summary');
     answer.setAttribute('aria-live', 'polite');
     const check = button('폴더와 예상 비용 확인', prepare, 'primary');
     const shots = plans.reduce((a, p) => a + p.shots.length, 0);
-    box.append(el('strong', plans[0].episode + '화 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
+    box.append(el('strong', plans[0].episode + '화 · ' + plans[0].limit + '초 버전 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
       el('p', 'Happy Wan · 720p · 16:9 · 오디오 포함 · 생성 길이는 초 단위로 올립니다.', 'prod-meta'));
     const all = new Set(plans.map(p => p.id));
     for (const p of plans) {
@@ -176,16 +186,34 @@
       const details = el('details');
       details.append(el('summary', '참조 자료 ' + p.refs.length + '개'));
       for (const r of p.refs) {
-        const label = el('label', r.tag + ' · ' + (r.previous ? p.previousId + ' 생성 영상' : r.label));
+        const label = el('label', r.tag + ' · ' + (r.previous ? p.previousId + ' 생성 영상' : r.label + (r.inherited ? ' · 앞 묶음 유지' : '')));
         label.className = 'prod-file';
         if (!r.url && !(r.previous && all.has(p.previousId))) {
+          const key = [p.episode,p.limit,p.scene,r.assetKey || p.id,r.tag].join('|');
+          if (fields.has(key)) {
+            inputs.push([fields.get(key),r,key]);
+            label.append(el('small',' · 앞에서 첨부한 파일 사용'));
+            details.append(label);
+            continue;
+          }
           const file = el('input');
           file.type = 'file';
+          fields.set(key,file);
           file.accept = r.role === 'video' ? '.mp4,.mov,.webm' : r.role === 'audio' ? '.wav,.mp3,.m4a' : '.png,.jpg,.jpeg,.webp';
-          file.required = !r.previous;
-          file.onchange = () => answer.replaceChildren();
-          label.append(el('small', r.previous ? '저장한 이전 작업이 없으면 직접 첨부하세요.' : '필수 첨부'), file);
-          inputs.push([file, r]);
+          file.required = !r.previous && !chosenFiles.has(key);
+          const note = el('small', r.previous ? '저장한 이전 작업이 없으면 직접 첨부하세요.' :
+            chosenFiles.has(key) ? '이 창에서 선택한 파일 사용 · ' + chosenFiles.get(key).name : '필수 첨부');
+          file.onchange = () => {
+            if (!r.previous) {
+              if (file.files[0]) chosenFiles.set(key, file.files[0]);
+              else chosenFiles.delete(key);
+              note.textContent = '필수 첨부';
+              file.required = true;
+            }
+            answer.replaceChildren();
+          };
+          label.append(note, file);
+          inputs.push([file, r, key]);
           row.append(label);
         } else details.append(label);
       }
@@ -208,16 +236,16 @@
       answer.replaceChildren(el('p', '저장 위치·자료·폴더·비용을 확인하고 있습니다…'));
       try {
         const cache = new Map();
-        for (const [file, r] of inputs) {
+        for (const [file, r, key] of inputs) {
           delete r.attachment;
-          const f = file.files[0];
+          const f = file.files[0] || chosenFiles.get(key);
           if (f) {
             if (!cache.has(f)) cache.set(f, (await post('attachment', {}, f)).attachment);
             r.attachment = cache.get(f);
           }
         }
         const q = await post('prepare', {reviewed:true, plans, resolution:'720p', aspect_ratio:'16:9'});
-        if (q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
+        if (q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
         }
         if (!d.open) return;
@@ -263,10 +291,11 @@
     }
   }
 
-  function render({data, episode, groups, tab, scope, query, setTab}) {
+  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit}) {
     if (!['prompts','previs'].includes(tab)) return;
     const panel = document.getElementById(tab + '-panel');
     panel.querySelector('.production-bar')?.remove();
+    panel.querySelector('.variant-picker')?.remove();
     const included = groups.filter(g => !scope || g.scene_id === scope);
     if (!included.length) return;
     const bar = el('div', undefined, 'production-bar');
@@ -276,12 +305,32 @@
     label.append(el('strong', tab === 'previs' ? '1　프리비즈 구도 확인' : '2　프롬프트 수정 및 생성 검토'), meta);
     bar.append(label, actions);
     panel.prepend(bar);
+    const picker = el('div', undefined, 'variant-picker');
+    const options = el('div', undefined, 'variant-options');
+    options.setAttribute('role','group');
+    options.setAttribute('aria-label','생성 묶음 최대 길이');
+    for (const seconds of [45,30]) {
+      const count = StudioVariants.groups(data, episode, seconds).filter(g => !scope || g.scene_id === scope).length;
+      const choice = button(seconds+'초', () => {
+        if (limit !== seconds) chooseLimit(seconds);
+      });
+      choice.append(el('span',count+'묶음'));
+      choice.dataset.limit = seconds;
+      choice.setAttribute('aria-pressed',String(limit===seconds));
+      options.append(choice);
+    }
+    picker.append(options, el('span','같은 씬에서는 직전 영상과 앞서 쓴 이미지·음성을 유지합니다.', 'prod-meta'));
+    panel.prepend(picker);
     if (tab === 'previs') {
       const n = new Set(included.map(g => g.scene_id)).size;
       meta.textContent = query ? '검색을 지우고 전체 구도를 확인하세요.' :
         episode + '화 · ' + (scope ? '선택한 씬' : '전체 ' + n + '개 씬') + ' · 생성 묶음 ' + included.length + '개';
       const next = button('구도 확인 완료 · 프롬프트로', () => {
-        for (const g of included) reviewed.add(revision(g));
+        for (const seconds of [45,30]) {
+          for (const g of StudioVariants.groups(data, episode, seconds)) {
+            if (!scope || g.scene_id === scope) reviewed.add(g);
+          }
+        }
         setTab('prompts');
       }, 'primary');
       next.disabled = !!query;
@@ -292,8 +341,8 @@
     const selected = () => rows.filter(r => r.pick.checked).map(r => r.g);
     const go = button('선택한 영상 검토', () => {
       const chosen = selected();
-      if (chosen.length && chosen.every(g => reviewed.has(revision(g)))) {
-        review(chosen.map(g => StudioShotPlan.build(data, episode, g, edited(g).text)));
+      if (chosen.length && chosen.every(g => reviewed.has(g))) {
+        review(StudioVariants.plans(data, episode, groups, chosen, edited));
       }
     }, 'primary');
     const toggle = button('모두 선택', () => {
@@ -315,7 +364,7 @@
       const key = revision(g);
       const pick = el('input');
       pick.type = 'checkbox';
-      pick.disabled = !reviewed.has(key);
+      pick.disabled = !reviewed.has(g);
       pick.checked = !pick.disabled && rows.length === 0 && (!!scope || included.length === 1);
       pick.onchange = update;
       const selector = el('label', undefined, 'prod-agree');
@@ -335,7 +384,9 @@
         if (changed) edits.set(key, area.value); else edits.delete(key);
         reset.hidden = !changed;
         try {
-          if (changed) localStorage.setItem(key, area.value); else localStorage.removeItem(key);
+          if (changed || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)) {
+            localStorage.setItem(key, area.value);
+          } else localStorage.removeItem(key);
           info.textContent = changed ? '수정본 저장됨' : '제작실 원문';
         } catch { info.textContent = '브라우저 저장 실패 · 이 창을 유지하세요.'; }
       }

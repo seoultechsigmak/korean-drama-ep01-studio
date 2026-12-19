@@ -95,3 +95,69 @@ assert.deepEqual(manual.errors, []);
 assert.equal(manual.refs.find(r => r.tag === '@IMAGE3').url, '');
 assert.match(manual.refs.find(r => r.tag === '@IMAGE3').label, /강의실/);
 console.log('Passed ' + groupCount + ' groups, ' + shotCount + ' shots, edited timings, reference mapping and new script import.');
+
+require('./studio-legacy-groups.js');
+require('./studio-variants.js');
+const incoming = draft({number:'5-1', title:'새 대본', paragraphs:[
+  'S#1. 강의실 / 낮', '- 등장인물: 트랑 / 나디아 / 루카스',
+  ...Array.from({length:36}, (_,i) => ['트랑','나디아','루카스'][Math.floor(i/12)]+'\t같이 도서관에 가요.'),
+  'S#2. 카페 / 오후', '나디아\t커피 주세요.'
+].map(text=>({text}))});
+const allIds = new Set();
+const stats = {};
+for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
+  let words;
+  for (const limit of [45,30]) {
+    const groups = StudioVariants.groups(data,episode,limit);
+    const jobs = StudioVariants.plans(data,episode,groups,groups,g=>g);
+    assert.deepEqual([...new Set(groups.flatMap(g => g.shot_ids))],data.team_prompt_groups.flatMap(g => g.shot_ids));
+    const narration = jobs.flatMap(p=>p.prompt.match(/Spoken once by [^\n]*/g) || []);
+    if (words) assert.deepEqual(narration,words,episode);
+    words = narration;
+    if (data === incoming) assert.ok(jobs.length>2);
+    else {
+      stats[limit] ??= {groups:0,shots:0,linked:0};
+      stats[limit].groups += jobs.length;
+      stats[limit].shots += jobs.reduce((n,p)=>n+p.shots.length,0);
+      stats[limit].linked += jobs.filter(p=>p.previousId).length;
+    }
+    let previous, keep = new Map();
+    for (const [i,p] of jobs.entries()) {
+      assert.deepEqual(p.errors,[],p.id);
+      assert.equal(p.prompt,groups[i].text);
+      assert.equal(p.limit,limit);
+      assert.ok(p.id.includes('-'+limit+'s-') && !allIds.has(p.id));
+      allIds.add(p.id);
+      assert.ok(p.duration>=2 && Math.ceil(p.duration)<=limit,p.id);
+      assert.equal(groups[i].lead_out_seconds,1);
+      const first = !previous || p.scene!==previous.scene;
+      if (first) keep.clear();
+      assert.equal(p.previousId,first ? '' : previous.id);
+      assert.deepEqual(p.refs.filter(r=>r.previous).map(r=>r.tag),first?[]:['@VIDEO1']);
+      const current = new Map(p.refs.filter(r=>!r.previous).map(r=>[r.tag,r.assetKey]));
+      for (const [t,k] of keep) assert.equal(current.get(t),k,p.id+' '+t);
+      for (const r of groups[i].sourceGroup.references.filter(r=>/^@(IMAGE|AUDIO)/.test(r.tag))) {
+        assert.ok([...current.values()].includes(StudioVariants.refKey(r)),p.id+' '+r.tag);
+      }
+      assert.equal(new Set(current.values()).size,current.size);
+      const tags = Array.from(p.prompt.matchAll(/^(@\w+\d+) = /gm),m=>m[1]);
+      assert.deepEqual(tags.sort(),p.refs.map(r=>r.tag).sort());
+      keep = current;
+      previous = p;
+    }
+  }
+}
+assert.deepEqual(stats[45],{groups:56, shots:467, linked:25});
+assert.deepEqual(stats[30],{groups:86, shots:469, linked:55});
+const source = StudioVariants.groups(ep,'2-2',45);
+const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE8 = 펜\n@AUDIO5 = 보조 음색'}:g;
+const [later] = StudioVariants.plans(ep,'2-2',source,[source[1]],priorEdit);
+assert.deepEqual(later.errors,[]);
+assert.ok(later.refs.find(r=>r.tag==='@AUDIO5' && !r.url));
+assert.ok(later.refs.find(r=>r.tag==='@AUDIO6' && r.url && r.label.includes('루카스')));
+assert.ok(later.refs.find(r=>r.tag==='@IMAGE8' && !r.url));
+assert.match(later.prompt,/@AUDIO6 = 루카스/);
+assert.match(later.prompt,/@IMAGE8 = /);
+assert.ok(StudioShotPlan.build(ep,'2-2',source[1],source[1].text.replaceAll('@IMAGE1','')).errors.length);
+assert.equal(StudioVariants.migrate(source[1],source[1].sourceGroup.text+'\n추가 지시'),source[1].text+'\n추가 지시');
+console.log('Two limits, unique ids, cumulative references, manual slots, imported episode and legacy edits passed.',stats);

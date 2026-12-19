@@ -333,13 +333,15 @@
     };
   }
 
-  function planScene(scene, start, maxActionTicks) {
+  function planScene(scene, start, maxActionTicks, padReplies = false) {
     const shots = [];
     const events = [];
     let now = start;
     for (const [entryIndex, entry] of scene.production.entries()) {
       const segments = entry.speech ? splitSpeech(entry.speech, maxActionTicks) : [''];
-      const durations = segments.map(segment => entry.speech ? speechTicks(segment) : Math.min(65, Math.max(19, 14 + Math.ceil(entry.action.length * 0.35))));
+      const durations = segments.map(segment => entry.speech
+        ? Math.max(padReplies ? 10 : 0, speechTicks(segment))
+        : Math.min(65, Math.max(19, 14 + Math.ceil(entry.action.length * 0.35))));
       const paragraphEnd = now + durations.reduce((sum, ticks) => sum + ticks, 0);
       const eventId = scene.id + '-' + entry.row.id;
       const previousEvent = events.at(-1);
@@ -363,14 +365,20 @@
         now += durations[index];
       });
     }
+    // Keep approved sub-second reactions in their original timing. If a short
+    // reply cannot share a clip, allow it a full second in the shared previs.
+    if (!padReplies && shots.some(s => s.ticks < 10) && !planBatches(shots, maxActionTicks)[0]) {
+      return planScene(scene, start, maxActionTicks, true);
+    }
     return { shots, events, end: now };
   }
 
-  // Pick the fewest possible groups without breaking turns, then balance
-  // their lengths so a short tail does not need its own generation.
+  // Preserve the spoken turn, then the continuous take. Only split a long
+  // take across clips when no turn-safe alternative fits the time limit.
   function planBatches(shots, maxActionTicks) {
+    const priorities = ['words', 'cuts', 'held', 'groups', 'waste'];
     const best = [];
-    best[shots.length] = { cuts: 0, words: 0, groups: 0, waste: 0 };
+    best[shots.length] = { cuts: 0, words: 0, held: 0, groups: 0, waste: 0 };
     for (let start = shots.length - 1; start >= 0; start--) {
       let ticks = 0;
       const voices = new Set();
@@ -383,23 +391,21 @@
         }
         if (voices.size > 10 && end > start + 1) break;
         const tail = best[end];
+        // A one-second hold leaves at least one second of action in a 2s request.
+        if (ticks < 10 || !tail) continue;
         const splitTurn = Boolean(shot.turnId && shot.turnId === shots[end]?.turnId);
         const next = {
           end,
           words: tail.words + Number(splitTurn && !shot.sentenceEnd),
           cuts: tail.cuts + Number(splitTurn),
+          held: tail.held + Number(Boolean(shots[end]?.item.conti.same_camera)),
           groups: tail.groups + 1,
-          // Avoid breaking a held frame or a handover across generation groups.
-          waste: tail.waste + (maxActionTicks - ticks) ** 2 +
-            (shots[end]?.item.conti.same_camera ? maxActionTicks ** 2 : 0),
+          waste: tail.waste + (maxActionTicks - ticks) ** 2,
         };
         const current = best[start];
-        if (!current || next.words < current.words ||
-            (next.words === current.words && (next.cuts < current.cuts ||
-            (next.cuts === current.cuts && (next.groups < current.groups ||
-            (next.groups === current.groups && next.waste < current.waste)))))) best[start] = next;
+        const key = current && priorities.find(k => next[k] !== current[k]);
+        if (!current || (key && next[key] < current[key])) best[start] = next;
       }
-      if (!best[start]) throw new Error('마지막 1초를 포함해 45초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     }
     return best;
   }
@@ -472,7 +478,7 @@
     return [position,...states].filter(Boolean).join(', ') || 'Maintain the established eyeline and positions';
   }
 
-  function happyWanPrompt(scene, shots, references, previsCuts, finish, leadOutTicks) {
+  function happyWanPrompt(scene, shots, references, previsCuts, finish, leadOutTicks, maxSeconds) {
     let ticks = 0;
     const stages = shots.map(shot => {
       const start = (ticks / 10).toFixed(2);
@@ -535,6 +541,8 @@
         ...(scene.blockingNotes || [])],
       activeLines.length && ['ACTIVE REFERENCES', ...activeLines],
       ['FIRST FRAME / BLOCKING', opening, reset,
+        continuity && first.previs.camera.held && maxSeconds < finish.maxSeconds &&
+          'Continue the exact final camera position and framing of @VIDEO1 as one uninterrupted take. No cut or reset at the join.',
         first.item.conti.previs_blocking?.opening && 'Opening positions in the established space: ' +
           first.item.conti.previs_blocking.opening + '.'].filter(Boolean),
       ['FORMAT MODE', format],
@@ -552,9 +560,10 @@
     return blocks.filter(Boolean).map(block => block.join('\n')).join('\n\n') + '\n\n' + finish.instructions + '\n';
   }
 
-  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxActionTicks) {
+  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds) {
     const groups = [];
-    const batches = planBatches(shots, maxActionTicks);
+    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks);
+    if (!batches[0]) throw new Error('마지막 1초를 포함해 ' + maxSeconds + '초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     let start = 0;
     while (start < shots.length) {
       const end = batches[start].end;
@@ -563,7 +572,7 @@
       const id = scene.id + '-G' + pad(batch);
       const references = promptReferences(scene, segment, batch, groups.at(-1)?.id, assets, previsCuts);
       const ticks = segment.reduce((sum, shot) => sum + shot.ticks, 0);
-      const text = happyWanPrompt(scene, segment, references, previsCuts, finish, leadOutTicks);
+      const text = happyWanPrompt(scene, segment, references, previsCuts, finish, leadOutTicks, maxSeconds);
       groups.push({
         id, scene_id: scene.id, scene_title: scene.title,
         display_name: 'S#' + scene.scene_number + ' · 생성 초안 ' + batch,
@@ -575,6 +584,7 @@
         source_paragraph_ids: [...new Set(segment.flatMap(shot => shot.item.conti.source_paragraphs))],
         status: 'draft', generation_status: 'not_generated', dialogue_layout: 'spoken_spans_per_cut',
         requires_previous_generated_video: batch > 1, within_design_target_45_seconds: true,
+        continues_camera: batch > 1 && Boolean(segment[0].item.conti.same_camera),
       });
       start = end;
     }
@@ -589,7 +599,10 @@
       ? require('./studio-prompt-finish.js') : null);
     if (!finish) throw new Error('프롬프트 음향·마지막 정지 규칙을 불러오지 못했습니다.');
     const leadOutTicks = Math.round(finish.holdSeconds * 10);
-    const maxActionTicks = finish.maxSeconds * 10 - leadOutTicks;
+    // Share one script, shot list and previs. Even the shortest edition must
+    // be able to fit each individual interval with its final hold.
+    const limits = [finish.maxSeconds, 30];
+    const maxActionTicks = Math.min(...limits) * 10 - leadOutTicks;
     const prefix = 'E' + pad(episode);
     const sourceName = String(filename ?? '').trim();
     const parsed = parseParagraphs(prefix, paragraphs, sourceName);
@@ -634,7 +647,6 @@
       },
       prompt_candidates: [], episode_duration: runningTime / 10,
       full_movie: null, scene_movies: [],
-      prompt_note: 'Happy Wan · 최대 45초 · 마지막 컷 1초 포함. 원문 대사와 한국어 마무리 지시를 포함합니다. 생성 전 컷 구도와 참조 파일을 확인하세요.',
       source_files: sourceName ? [{ label: '업로드 원본 대본', path: sourceName }] : [],
       audio_events: audioEvents, external_generation_verified: false,
     };
@@ -648,7 +660,12 @@
       (designed<previs.scenes.length?'자동 배치 초안 '+(previs.scenes.length-designed)+'개 · ':'') +
       '무음 블록 프리비즈 · ‘유지’는 같은 구도에서 연속 재생됩니다.';
     data.prompt_note = '콘티와 같은 배치와 화각입니다. 요청 복사는 외부 힉스필드 스킬에 전달할 문구만 복사합니다.';
-    data.team_prompt_groups = scenePlans.flatMap(plan => promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, maxActionTicks));
+    data.prompt_variants = {};
+    for (const limit of limits) {
+      data.prompt_variants[limit] = scenePlans.flatMap(plan =>
+        promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit));
+    }
+    data.team_prompt_groups = data.prompt_variants[finish.maxSeconds];
     return { number: episode, title: episodeTitle, data };
   }
 

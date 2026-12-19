@@ -80,6 +80,8 @@
 
   function planRefs(plan, group, groups) {
     const known = new Map();
+    const custom = new Map([...plan.prompt.matchAll(/^(@(?:IMAGE|AUDIO|VIDEO)\d+)[ \t]*=[ \t]*(.+)$/gmi)]
+      .map(([,tag,line]) => [tag.toUpperCase(),line.trim()]));
     const requested = new Set((plan.prompt.match(/@(?:IMAGE|AUDIO|VIDEO)\d+/gi) || []).map(t => t.toUpperCase()));
     const counters = { IMAGE: 0, AUDIO: 0, VIDEO: 0 };
     for (const r of group.references || []) {
@@ -87,7 +89,10 @@
       if (!m) continue;
       known.set(r.tag, r);
       counters[m[1]] = Math.max(counters[m[1]], Number(m[2]));
-      if (!requested.has(r.tag)) plan.warnings.push('수정본에서 빠진 ' + r.tag + ' 자료는 첨부하지 않습니다.');
+      if (!requested.has(r.tag)) {
+        if (group.limit) plan.errors.push('씬 연속성에 필요한 ' + r.tag + ' ' + r.label + ' 참조를 본문에 복원하세요.');
+        else plan.warnings.push('수정본에서 빠진 ' + r.tag + ' 자료는 첨부하지 않습니다.');
+      }
     }
     // Untagged draft assets are suggestions, not active uploads.
     for (const r of group.references || []) {
@@ -115,7 +120,9 @@
           plan.previousId = r.depends_on_group;
         }
         const role = r?.kind === '스타트 프레임' ? 'start_image' : type.toLowerCase();
-        plan.refs.push({ tag, role, url: r?.url || '', label: r?.label || r?.filename || tag, previous });
+        plan.refs.push({ tag, role, url: r?.url || '', label: r?.label || r?.filename || custom.get(tag) || tag, previous,
+          inherited:!!r?.inherited,
+          assetKey:group.limit && r && !previous ? root.StudioVariants.refKey({...r,tag}) : '' });
       }
     }
     if (group.requires_previous_generated_video && !plan.previousId) {
@@ -125,16 +132,21 @@
 
   function build(data, episode, group, prompt = group.text) {
     const id = group.id;
-    const match = /^E(\d+(?:-\d+)?)-S(\d+)-G(\d+)$/.exec(id);
-    const scene = Number(match?.[2]), sequence = Number(match?.[3]);
+    const match = /^E(\d+(?:-\d+)?)-S(\d+)(?:-(30|45)s)?-G(\d+)$/.exec(id);
+    const scene = Number(match?.[2]), sequence = Number(match?.[4]);
     const plan = {
-      id, episode: String(episode), scene, sequence, prompt: String(prompt || ''),
+      id, episode: String(episode), scene, sequence, limit:group.limit || 45, prompt: String(prompt || ''),
       duration: group.generation_seconds, shots: [], refs: [], previousId: '', warnings: [], errors: []
     };
     if (!scene || !sequence || match[1] !== plan.episode) plan.errors.push('회차와 생성 묶음 번호가 맞지 않습니다.');
+    if ((group.limit && Number(match?.[3]) !== plan.limit) || plan.duration > plan.limit) {
+      plan.errors.push('선택한 버전의 시간과 묶음 번호를 확인하세요.');
+    }
     if (!plan.prompt.trim()) plan.errors.push('프롬프트가 비어 있습니다.');
     planShots(plan, group);
-    planRefs(plan, group, data.team_prompt_groups);
+    const siblings = group.limit && data.team_prompt_groups?.[0]?.limit !== group.limit ?
+      root.StudioVariants.groups(data, episode, group.limit) : data.team_prompt_groups;
+    planRefs(plan, group, siblings);
     return plan;
   }
 
