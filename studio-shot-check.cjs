@@ -6,7 +6,7 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const model = JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 global.window = global;
-for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'episode-builder', 'reference-library', 'shot-plan']) {
+for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'episode-builder', 'reference-library', 'cast-catalog', 'cast', 'shot-plan']) {
   require('./studio-' + name + '.js');
 }
 const assets = {characters: {}, voices: {}, locations: {}};
@@ -166,7 +166,10 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
       const current = new Map(images.map(r=>[r.tag,r.assetKey]));
       for (const [t,k] of keep) assert.equal(current.get(t),k,p.id+' '+t);
       for (const r of groups[i].sourceGroup.references.filter(r=>/^@IMAGE/.test(r.tag))) {
-        assert.ok([...current.values()].includes(StudioVariants.refKey(r)),p.id+' '+r.tag);
+        const legacy=StudioVariants.refKey(r);
+        const slot=groups[i].references.find(a=>a.legacyKey===legacy);
+        const expected=slot ? 'IMAGE:'+StudioCastCatalog.characters[slot.castKey].sha256 : legacy;
+        assert.ok([...current.values()].includes(expected),p.id+' '+r.tag);
       }
       assert.equal(new Set(current.values()).size,current.size);
       const tags = Array.from(p.prompt.matchAll(/^(@\w+\d+) = /gm),m=>m[1]);

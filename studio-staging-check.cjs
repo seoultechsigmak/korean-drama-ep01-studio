@@ -5,7 +5,7 @@ global.window=global;
 const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const model=JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 for(const name of ['score-21','score-22','previs-plan','prompt-finish','episodes','episode-builder',
-  'reference-library','shot-plan','legacy-groups','variants','assets','locations','previs-player',
+  'reference-library','cast-catalog','cast','shot-plan','legacy-groups','variants','assets','locations','previs-player',
   'legacy-stage','episode3-previs','stage-text','stage-board','staging'])require('./studio-'+name+'.js');
 const assets={characters:{},voices:{},locations:{}};
 for (const r of StudioReferenceLibrary) {
@@ -20,6 +20,58 @@ const groups=(k,n)=>StudioVariants.groups(data[k],k,n);
 const make=(k,n,chosen=groups(k,n),edited=g=>g)=>StudioAssets.directions(data[k],
   StudioVariants.plans(data[k],k,groups(k,n),chosen,edited));
 const copy=p=>JSON.parse(JSON.stringify(p,(k,v)=>k==='board'?undefined:v));
+const crypto=require('node:crypto'), path=require('node:path');
+const catalog=StudioCastCatalog;
+assert.equal(catalog.version,1);
+assert.ok(html.indexOf('src="studio-cast-catalog.js')>0);
+assert.ok(html.indexOf('src="studio-cast.js')>html.indexOf('src="studio-cast-catalog.js'));
+const library=StudioCast.library(data);
+for(const [role,entries] of [['character',catalog.characters],['voice',catalog.voices]]) {
+  for(const [name,entry] of Object.entries(entries)) {
+    const matches=library.filter(r=>r.role===role && r.character===name);
+    assert.equal(matches.length,1,name);
+    const ref=matches[0];
+    assert.equal(ref.castKey,name);
+    assert.match(ref.castSha256,/^[a-f0-9]{64}$/);
+    assert.equal(ref.filename,entry.filename);
+    assert.equal(ref.url,entry.url);
+    assert.equal(ref.castSha256,entry.sha256);
+    if(role==='voice'){
+      assert.match(ref.filename,/_v3\.wav$/i);
+      assert.match(ref.label,/v3/i);
+    }
+    if(!ref.url){
+      assert.match(entry.itemHash,/^[a-f0-9]{64}$/);
+      continue;
+    }
+    const file=path.resolve(__dirname,decodeURIComponent(ref.url));
+    assert.ok(file.startsWith(path.resolve(__dirname,'media')+path.sep));
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),ref.castSha256,name);
+  }
+}
+const checkCast=(r,scene,prompt)=>{
+  const key=StudioCast.identity(r.character,scene);
+  const expected=(r.category==='voice'?catalog.voices:catalog.characters)[key];
+  if(!expected){
+    assert.ok(!r.url&&!r.castKey,r.character);
+    return;
+  }
+  assert.equal(r.castKey,key);
+  assert.equal(r.castSha256,expected.sha256,key);
+  if(r.role==='audio'||r.role==='image')assert.equal(r.assetKey,r.role.toUpperCase()+':'+r.castSha256);
+  assert.equal(r.url,expected.url,key);
+  assert.equal(r.filename,expected.filename,key);
+  assert.ok(!r.regenerate,key);
+  const line=prompt.split('\n').find(l=>l.startsWith(r.tag+' = '));
+  if(/\.(?:wav|png|jpe?g)\b/i.test(line))assert.ok(line.includes(r.filename),line);
+};
+for(const c of model.prompt_candidates.map(StudioCast.candidate))for(const r of c.references){
+  if(r.kind==='음성')assert.match(r.filename,/_v3\.wav$/i);
+  if(r.kind==='음성'||/_(?:NADIA|LUCAS|JUNYOUNG|TRANG|ADELE|MIO|TEACHER_KIM|TEACHER_JEONG|MOTHER|SIWOO|ZHANGHONG)\.png$/i.test(r.legacyFilename||r.filename)){
+    assert.ok(r.castKey,r.label);
+    checkCast(r,null,c.text);
+  }
+}
 let total=0,peak=0;
 for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   const all=groups(k,n),plans=make(k,n);
@@ -27,6 +79,9 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   let prev;
   for(const [i,p] of plans.entries()){
     assert.deepEqual(p.errors,[],p.id);
+    for(const owner of [p,all[i]])for(const r of owner.refs||owner.references){
+      if(['character','voice'].includes(r.category))checkCast(r,p.sceneTitle,owner.prompt||owner.text);
+    }
     assert.equal(p.stageVersion,'previs-v1');
     assert.ok(p.prompt.includes('PREVIS / '+p.id));
     assert.ok(!/NaN|undefined|Infinity/.test(p.prompt));
@@ -86,6 +141,29 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   assert.notEqual(make(k,n,[first])[0].prompt,plans[0].prompt);c.camera.yaw=yaw;
 }
 assert.equal(total,142);
+for(const n of [30,45]) {
+  const k='8-1';
+  data[k]=StudioEpisodeBuilder.build({number:k,title:'공통 자료',assets,paragraphs:[
+    'S#1. 카페 / 낮','- 등장인물: 트랑 / 직원','트랑이 츄리닝을 입고 커피를 마신다.',
+    '트랑\t한 잔이요.','직원\t네.','S#2. 올리브영 / 오후','직원\t손님.','트랑\t네.',
+    'S#3. 도서관 / 밤','김선생님\t네.','김시우\t여기요.','행인\t저요?','시우\t네!'
+  ].map(text=>({text}))}).data;
+  const [cafe,shop,other]=make(k,n);
+  for(const p of [cafe,shop,other])assert.deepEqual(p.errors,[]);
+  assert.deepEqual(cafe.nativeSpeakers,['카페 직원']);
+  assert.deepEqual(shop.nativeSpeakers,['올리브영 직원']);
+  assert.ok(cafe.refs.some(r=>r.castKey==='카페 직원'&&r.role==='image'));
+  assert.ok(shop.refs.some(r=>r.castKey==='올리브영 직원'&&r.role==='image'));
+  assert.ok(cafe.refs.some(r=>r.castKey==='트랑(츄리닝)'&&r.role==='image'));
+  assert.ok(shop.refs.some(r=>r.castKey==='트랑'&&r.role==='image'));
+  assert.ok(cafe.refs.some(r=>r.castKey==='트랑'&&r.role==='audio'));
+  assert.deepEqual(other.refs.filter(r=>r.role==='audio').map(r=>r.castKey),['김 선생님','시우']);
+  assert.equal(other.refs.filter(r=>r.castKey==='시우'&&r.role==='image').length,1);
+  assert.equal(other.prompt.match(/^@AUDIO\d+ = /gm).length,2);
+  assert.ok(other.refs.some(r=>r.character==='행인'&&r.role==='image'&&!r.castKey&&!r.url));
+  assert.deepEqual(other.nativeSpeakers,['행인']);
+  assert.ok(StudioCast.library(data).find(r=>r.castKey==='카페 직원').episodes.includes(k));
+}
 for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 벤치','운동장벤치'],
   ['아트홀','아트홀'],['구름 마트','구름 마트'],['카라멜 로비','카라멜 로비']]){
   const k='6-1';

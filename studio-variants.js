@@ -4,7 +4,7 @@
   const cache = new WeakMap();
   const siblings = new WeakMap();
   const regulars = new Set(['김 선생님','나디아','루카스','미오','시우','아델','장홍','정 선생님','준영','트랑 엄마','트랑','엄마']);
-  const regularVoice = name => regulars.has(name);
+  const regularVoice = name => regulars.has(root.StudioCast?.identity(name) || name);
   const isAsset = r => /^@(IMAGE|AUDIO)\d+$/.test(r.tag);
   const isVoice = r => r.tag?.startsWith('@AUDIO') || ['audio','음성'].includes(r.kind);
   const refKey = r => {
@@ -30,7 +30,7 @@
   function usage(ref) {
     if (ref.tag.startsWith('@AUDIO')) return ref.label + ' · 음색만 유지하고 지정된 대사만 발화한다.';
     if (ref.kind === '스타트 프레임' || ref.role === 'location') return ref.label + ' · 공간·배치만 참고하고 첫 위치로 되돌아가지 않는다.';
-    return ref.label + ' · 화면에 나올 때만 외형과 세부 특징을 유지한다.';
+    return (ref.legacyLabel || ref.label) + ' · 화면에 나올 때만 외형과 세부 특징을 유지한다.';
   }
 
   function rebuild(group, text, migrating = false) {
@@ -146,7 +146,8 @@
 
   function voiced(group, text, source = group) {
     const lines = heading(text,group.limit).split(/\r?\n/);
-    const speakers = [...new Set(lines.flatMap(l => cue(l.trim())))];
+    const namesIn = line=>cue(line.trim()).map(name=>group.voiceNames?.get(name)||name);
+    const speakers = [...new Set(lines.flatMap(namesIn))];
     const images = group.references.filter(r => !isVoice(r));
     const defs = definitions(text);
     const catalog = new Map();
@@ -175,7 +176,7 @@
       return r;
     });
     const output = lines.filter(l => !/^\s*@AUDIO\d+\s*=/i.test(l)).map(line => {
-      const names = cue(line.trim());
+      const names = namesIn(line);
       // The two earlier CUT templates identify the voice explicitly in each
       // timed cue. Joint speakers keep separate slots in their original order.
       if (!names.length) return line;
@@ -192,7 +193,13 @@
       while (/^@(IMAGE|VIDEO)\d+\s*=/.test(output[start+1])) start++;
       output.splice(start+1,0,...voiceLines);
     }
-    return {text:output.join('\n'), speakers, nativeSpeakers, speakerGroups, references:images.concat(voices)};
+    const result={text:output.join('\n'), speakers, nativeSpeakers, speakerGroups, references:images.concat(voices)};
+    if(root.StudioCast){
+      const bound=root.StudioCast.rebind(result.text,result.references,group);
+      if(bound.text!==result.text)result.previousCastText=result.text;
+      Object.assign(result,bound);
+    }
+    return result;
   }
 
   // Count distinct generation jobs across the entire episode and just this
@@ -200,12 +207,33 @@
   function applyVoices(groups, read = g=>g.text) {
     const texts = groups.map(read);
     const voiceCounts = new Map();
-    for (const text of texts) {
-      const names = new Set(text.split(/\r?\n/).flatMap(line=>cue(line.trim())));
-      for (const n of names) voiceCounts.set(n,(voiceCounts.get(n)||0)+1);
-    }
+    const cues=texts.map(text=>new Set(text.split(/\r?\n/).flatMap(line=>cue(line.trim()))));
+    // A café clerk and a shop clerk may both be written simply as 직원.
+    // Split their counts only when the episode actually identifies both roles.
+    const roles=new Map(), spellings=new Map();
+    const identify=(name,i)=>root.StudioCast?.identity(name,groups[i].scene_title)||name;
+    cues.forEach((names,i)=>{
+      for(const n of names){
+        const canonical=identify(n,i);
+        if(!spellings.has(canonical))spellings.set(canonical,new Set());
+        spellings.get(canonical).add(n);
+        if(n!==canonical){
+          if(!roles.has(n))roles.set(n,new Set());
+          roles.get(n).add(canonical);
+        }
+      }
+    });
+    const aliases=cues.map((names,i)=>{
+      const map=new Map();
+      for(const n of names){
+        const canonical=identify(n,i);
+        if(roles.get(n)?.size>1 || spellings.get(canonical).size>1)map.set(n,canonical);
+      }
+      for(const n of new Set([...names].map(name=>map.get(name)||name)))voiceCounts.set(n,(voiceCounts.get(n)||0)+1);
+      return map;
+    });
     return groups.map((g,i)=>{
-      const row = {...g,voiceCounts};
+      const row = {...g,voiceCounts,voiceNames:aliases[i]};
       return {...row,...voiced(row,texts[i])};
     });
   }
@@ -213,7 +241,7 @@
   function upgrade(group, text, old) {
     const previous = old || group.previousTemplate;
     const src = old ? text : rebuild(previous, text, true);
-    const used = new Map(group.references.filter(r=>r.tag.startsWith('@IMAGE')).map(r=>[r.assetKey,r]));
+    const used = new Map(group.references.filter(r=>r.tag.startsWith('@IMAGE')).map(r=>[r.legacyKey || r.assetKey,r]));
     const map = new Map(previous.references.filter(r=>r.tag.startsWith('@IMAGE'))
       .map(r=>[r.tag,used.get(refKey(r))?.tag || r.tag]));
     const extra = [...new Set(src.match(/@IMAGE\d+/g) || [])].filter(t=>!map.has(t))
@@ -237,8 +265,16 @@
 
   const migrate = (group,text,old) => upgrade(group,text,old).text;
 
-  function carry(raw, limit, cuts = []) {
-    const templates = oldTemplates(raw,limit);
+  function carry(raw, limit, cuts = [], scenes = []) {
+    // Reserve one image slot per cast identity before numbering the carry-over
+    // pool. A script may refer to the same actor as both 이준영 and 준영.
+    const prepared=root.StudioCast ? raw.map(g=>({...g,references:(g.references||[]).map(r=>{
+      const details=classify(r);
+      if(details.category!=='character')return r;
+      const name=root.StudioCast.identity(details.character,g.scene_title);
+      return {...r,assetKey:'IMAGE:cast:'+name};
+    })})) : raw;
+    const templates = oldTemplates(prepared,limit);
     const byShot = new Map(cuts.map(c => [c.id,c]));
     const props = new Map();
     for (const g of templates) {
@@ -270,7 +306,8 @@
         const laterStart = inherited && r.kind === '스타트 프레임';
         references.push({...r, inherited, ...(laterStart ? {kind:'image',role:'location',label:'씬 공통 스타트 이미지 · 공간과 조명 유지'} : {})});
       }
-      const g = {...t, previousTemplate:t, references, model:model(limit)};
+      const g = {...t, previousTemplate:t, references, model:model(limit),
+        castScene:scenes.find(s=>s.id===t.scene_id)};
       return {...g,...upgrade(g,t.text,t)};
     });
     const result = applyVoices(templatesWithVoices);
@@ -290,7 +327,7 @@
     if (!variants.has(limit)) {
       const raw = data.prompt_variants?.[limit] ?? (limit === 45 ? data.team_prompt_groups :
         root.StudioLegacyGroups.build(data, episode, limit));
-      variants.set(limit, carry(raw, limit, data.previs_plan?.cuts));
+      variants.set(limit, carry(raw, limit, data.previs_plan?.cuts, data.script?.scenes));
     }
     return variants.get(limit);
   }

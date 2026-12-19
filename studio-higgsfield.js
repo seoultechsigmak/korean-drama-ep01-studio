@@ -41,7 +41,8 @@
 
   function formatReferences(references, includeLocations = false) {
     return [...(references || [])].map(ref => {
-      const link = ref.url ? (includeLocations ? ref.url : ref.filename || ref.label) : "준비 필요";
+      const link = ref.url ? (includeLocations ? ref.url : ref.filename || ref.label) :
+        ref.castKey ? "힉스필드 Assets · "+ref.filename : "준비 필요";
       return (ref.tag ? ref.tag + " · " : "") + ref.label + " · " + link +
         (ref.attachment_note ? " · " + ref.attachment_note : "");
     }).join("\n");

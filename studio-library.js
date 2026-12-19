@@ -9,7 +9,7 @@
             <div class="library-heading">
                 <div>
                     <h2 id="library-title">파일</h2>
-                    <p>제작실에 연결된 참조 이미지와 음성</p>
+                    <p>공통 캐릭터시트와 v3 음성 · 힉스필드 전용 시트는 로컬 제작실에서 확인하세요.</p>
                 </div>
                 <button type="button" class="library-close" aria-label="파일 닫기">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -60,11 +60,12 @@
         for (const reference of references) {
             const { kind, label, filename, episodes, role, character, canonicalId, aliases = [] } = reference;
             const asset = mediaLocation(reference.url, kind);
-            if (!asset) continue;
-            const key = kind + ":" + (canonicalId || asset.path);
+            if (!asset && !reference.castKey) continue;
+            const key = kind + ":" + (reference.castKey || canonicalId || asset.path);
             const file = byAsset.get(key) || {
                 kind,
-                url: asset.url,
+                castKey: reference.castKey,
+                url: asset?.url,
                 label: label || filename || asset.basename,
                 filename: filename || asset.basename,
                 roles: new Set(),
@@ -75,7 +76,7 @@
             for (const number of episodes || []) {
                 if (globalThis.StudioEpisodes.validEpisode(number)) file.episodes.add(number);
             }
-            for (const term of [label, filename, asset.basename, character, ...aliases]) {
+            for (const term of [label, filename, asset?.basename, character, ...aliases]) {
                 if (typeof term === "string" && term) file.aliases.add(term);
             }
             byAsset.set(key, file);
@@ -106,6 +107,17 @@
         caption.append(name);
         if (details) caption.append(node("p", "library-meta", details));
         if (file.filename !== file.label) caption.append(node("p", "library-filename", file.filename));
+        if (file.castKey && !file.url) {
+            caption.append(node("p", "library-meta", "힉스필드 Assets 전용"));
+            if (globalThis.StudioProduction?.castPhoto) {
+                const preview=node("button","library-download","캐릭터시트 보기");
+                preview.type="button";
+                preview.dataset.castPreview=file.castKey;
+                caption.append(preview);
+            }
+            article.append(caption);
+            return article;
+        }
         const download = node("a", "library-download", "다운로드");
         download.href = file.url;
         download.download = file.filename;

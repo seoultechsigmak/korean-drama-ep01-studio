@@ -129,6 +129,7 @@
           plan.errors.push(tag + '에 해당하는 발화자를 확인하세요.');
         }
         plan.refs.push({ tag, role, url: r?.url || '', label, previous, ...details,
+          ...(r?.castKey ? {castKey:r.castKey,castSha256:r.castSha256,filename:r.filename} : {}),
           inherited:!!r?.inherited,
           assetKey:group.limit && r && !previous ? root.StudioVariants.refKey({...r,tag}) : '' });
       }

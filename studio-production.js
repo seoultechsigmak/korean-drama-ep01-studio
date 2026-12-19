@@ -32,6 +32,9 @@
     if (!edits.has(key)) {
       try {
         let value = localStorage.getItem(key);
+        if (value === null && g.previousCastText) {
+          value = localStorage.getItem(revision({...g,text:g.previousCastText}));
+        }
         const previousCafe='Place the unattended laptop near the restroom, away from 아델 and 루카스.';
         const correctedCafe='Keep the labelled teacher’s laptop by the restroom. The unattended laptop and phone stay on the other two tables.';
         if(value===null && g.text.includes(correctedCafe)){
@@ -69,7 +72,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -165,12 +168,12 @@
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (e.data === 'studio-ready'||e.data==='studio-ready-episode-v1') {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
           body.append(el('p','이전 버전의 제작실입니다. 최신 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-previs-v1') return;
+        if (e.data !== 'studio-ready-cast-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -195,7 +198,7 @@
   }
 
   function review(plans) {
-    if (!plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit || (!p.errors?.length&&p.stageVersion!=='previs-v1'))) {
+    if (!globalThis.StudioCast || !plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit || (!p.errors?.length&&p.stageVersion!=='previs-v1'))) {
       modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이만 선택하세요.'));
       return;
     }
@@ -288,7 +291,7 @@
         // The server accepts only the local attachment token, never client paths or a
         // full scene graph. Keep the latter with the reviewer on this computer.
         const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
-        const q = await post('prepare', {workflow:'delivery-2',staging:'previs-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
+        const q = await post('prepare', {workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
         if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
         }
@@ -531,7 +534,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-previs-v1', pages);
+      window.opener.postMessage('studio-ready-cast-v1', pages);
     }
   }
   function finalPlan(data,episode,groups,g) {
@@ -541,6 +544,7 @@
     return p;
   }
   globalThis.StudioProduction = {render, edited, init, finalPlan,
+    castPhoto: onPC ? (castKey,castSha256) => post('cast', {castKey,castSha256}) : null,
     locationPhoto: onPC ? name => post('location', {name}) : null
   };
 })();
