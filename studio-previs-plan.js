@@ -132,7 +132,7 @@
       /카페|커피숍|회의실/.test(title) ? 'cafe' : /식당|구내식/.test(title) ? 'canteen' :
       /매장|상점|마트|가게|편의점|올리브영/.test(title) ? 'store' :
       /(?:기숙사|생활관)\s*(?:앞|외부|밖)/.test(title) ? 'dorm-front' :
-      /도서관\s*(?:앞|외부|밖)/.test(title) ? 'library-front' :
+      /도서관\s*(?:앞|외부|밖|정문)/.test(title) ? 'library-front' :
       /도서관|열람실/.test(title) ? 'library' : /강의실|교실|세미나실/.test(title) ? 'classroom' :
       /잔디밭|붕어방.*잔디/.test(title) ? 'lawn' : pond ? 'pond' : /운동장|축구장/.test(title) ? 'field' :
       /생활관|침실|기숙사/.test(title) ? room :

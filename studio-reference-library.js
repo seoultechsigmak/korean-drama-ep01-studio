@@ -234,15 +234,71 @@ globalThis.StudioReferenceLibrary = [
   {
     "url": "media/episodes/2/references/current/locations/S06-9e76716a2e0d.png",
     "filename": "카페.png",
-    "label": "학교 앞 카페 장소 레퍼런스 시트",
+    "label": "교내 카페 장소 레퍼런스 시트",
+    "kind": "image",
+    "role": "location",
+    "episodes": [],
+    "sceneTitles": [
+      "교내 카페 / 낮",
+      "학교 안 카페 / 낮"
+    ],
+    "aliases": [
+      "학교 내부 카페",
+      "학교카페",
+      "교내 카페"
+    ]
+  },
+  {
+    "label": "중앙도서관 정문 정면",
+    "guide": "For entrance detail use this front view. Keep the silver-framed glass doors and the straight central yellow tactile strip along the ochre path.",
+    "url": "media/episodes/2/references/current/locations/library-entrance-ec9acfade747.png",
+    "filename": "중앙도서관_정문_정면.png",
     "kind": "image",
     "role": "location",
     "episodes": [
-      "1-2",
+      "2-1",
+      "2-2"
+    ],
+    "aliases": [
+      "중앙 도서관 정문",
+      "도서관 앞",
+      "34호관"
+    ]
+  },
+  {
+    "label": "중앙도서관 정문 전경",
+    "guide": "For wide shots of this same building use the blue-green grid facade, building number 34 and landscaping. Match the scripted time and weather.",
+    "url": "media/episodes/2/references/current/locations/library-exterior-3815e1597fea.png",
+    "filename": "중앙도서관_정문_전경.png",
+    "kind": "image",
+    "role": "location",
+    "episodes": [
+      "2-1",
+      "2-2"
+    ],
+    "aliases": [
+      "중앙 도서관 정문",
+      "도서관 앞",
+      "34호관"
+    ]
+  },
+  {
+    "label": "학교 앞 카페 장소 레퍼런스 시트",
+    "guide": "One off-campus coffee shop. Top panel is the master, bottom panels are details only. Keep the window bar on the left, long table for five, rear counter and restroom to the right in the master view. Render one continuous space, never a collage.",
+    "url": "media/episodes/2/references/current/locations/street-cafe-164799184106.png",
+    "filename": "학교앞_카페_장소시트.png",
+    "kind": "image",
+    "role": "location",
+    "episodes": [
       "2-1"
     ],
     "sceneTitles": [
-      "과기대 근처 카페 / 낮"
+      "과기대 근처 카페 / 낮",
+      "학교 앞 카페 / 낮"
+    ],
+    "aliases": [
+      "교외 카페",
+      "길가 카페"
     ]
   },
   {

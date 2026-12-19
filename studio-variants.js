@@ -199,6 +199,12 @@
       if(bound.text!==result.text)result.previousCastText=result.text;
       Object.assign(result,bound);
     }
+    // The original performance template named the on-campus photograph.
+    // Keep the old draft key while pointing reviewers to the concert set.
+    if(result.text.includes('낮은 공연 자리') && result.text.includes('첨부: 카페.png.')){
+      result.previousCastText ||= result.text;
+      result.text=result.text.replace('첨부: 카페.png.','힉스필드 장소 사진 · 카페 공연.');
+    }
     return result;
   }
 

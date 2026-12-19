@@ -3,7 +3,7 @@
   'use strict';
   const site = scene => {
     const title = scene.title || '', setting = scene.stage?.setting;
-    if (/도서관\s*(앞|외부|밖)/.test(title) || scene.id==='E2-1-S06') return 'library-front';
+    if (/도서관\s*(앞|외부|밖|정문)/.test(title) || scene.id==='E2-1-S06') return 'library-front';
     if (setting==='lawn'||/붕어방.*잔디/.test(title)) return 'lawn';
     if (setting==='concert'||/카페.*공연|공연.*카페/.test(title)) return 'concert';
     if (setting==='avenue'||scene.id==='S304'||/향학로/.test(title)) return 'avenue';
@@ -16,15 +16,15 @@
     if (/(기숙사|생활관)\s*(앞|외부|밖)/.test(title)) return 'dorm-front';
     if (/강의실|교실/.test(title)) return 'classroom';
     if (/생활관|기숙사|침실/.test(title) || (setting==='room-night' && /에필로그|유튜브/.test(title))) return 'dorm';
-    if (/카페/.test(title)) return 'cafe';
+    if (/카페|커피숍/.test(title)) return 'cafe';
     return setting || 'room';
   };
   const locations = {
-    dorm:['생활관 방 · 낮'], cafe:['학교 앞 카페'], library:['도서관 1','도서관 2'],
+    dorm:['생활관 방 · 낮'], cafe:['학교 앞 카페'], 'library-front':['중앙도서관 정문 정면','중앙도서관 정문 전경'], library:['도서관 1','도서관 2'],
     classroom:['한국어 강의실'], pond:['붕어방 장소','붕어방 입구'],
     canteen:['학생식당 장소','학생식당 창가'], hallway:['기숙사 복도 1','기숙사 복도 2']
   };
-  const privatePhotos = {'library-front':'중앙도서관 정문',rain:'학교 앞 거리',lawn:'붕어방 잔디',
+  const privatePhotos = {rain:'학교 앞 거리',lawn:'붕어방 잔디',
     store:'올리브영',institute:'국제관',field:'운동장벤치',avenue:'향학로',lobby:'기숙사 로비',concert:'카페 공연'};
   function references(scene) {
     const key = site(scene);
@@ -38,7 +38,28 @@
     if(privatePhotos[key])return [{label:privatePhotos[key],private:true}];
     if (key==='hallway' && !/기숙사|생활관/.test(scene.title)) return [];
     const library = root.StudioReferenceLibrary || [];
-    return (locations[key]||[]).map(prefix=>library.find(r=>r.label.startsWith(prefix))).filter(Boolean);
+    const onCampus=key==='cafe' && /(?:교내|구내|(?:학교|캠퍼스|교정|과기대)\s*(?:안|내부|내))\s*(?:카페|커피숍)/.test(title);
+    const names=onCampus?['교내 카페']:locations[key]||[];
+    return names.map(prefix=>library.find(r=>r.label.startsWith(prefix))).filter(Boolean);
+  }
+
+  // Cards use the same registered views as staging. Extra views get their
+  // final numeric tags at submission, after any user-added image slots.
+  function cardReferences(scene, refs) {
+    if(!scene) return refs;
+    const photos=references(scene);
+    if(!photos.length) return refs;
+    let index=0;
+    const result=refs.map(r=>{
+      if(r.category!=='location'||index>=photos.length) return r;
+      const photo=photos[index++];
+      return {...r,label:photo.label,url:photo.url||'',filename:photo.filename||'',
+        locationPhoto:photo.private?photo.label:''};
+    });
+    for(const photo of photos.slice(index)){
+      result.push({...photo,tag:'추가 장소',kind:'image',locationPhoto:photo.private?photo.label:''});
+    }
+    return result;
   }
 
   function draw(ctx, view, stage, screen, polygon, clip) {
@@ -189,7 +210,11 @@
           for(let x of [2.19,7.39])outer(x,x+.32,0,6.22,'#dcdad1');
           outer(2.19,7.71,6.03,6.35,'#dcdad1');
           for(let x of [-.45,8.2])flat(x,0,x+2.92,4.25,0,wet?'#6d8057':'#a5aa6d');
-          for(let y=.4;y<8;y+=.75)flat(2.5,y,7.39,y+.018,0,'#61778166');
+          // The entrance has a central tactile strip on an ochre path, flanked by white kerbs.
+          flat(2.46,.22,7.46,8,0,wet?'#85634e':'#bd8248');
+          for(const x of [2.39,7.40])flat(x,.22,x+.13,8,0,'#e7e4de');
+          flat(4.76,.22,5.16,8,0,wet?'#bc9954':'#ffda7e');
+          for(let y=.3;y<8;y+=.39)flat(4.76,y,5.16,y+.013,0,'#87642970');
           return;
         }
         outer(.65,9.35,.12,2.92,wet?'#364a59':'#455d69');
@@ -335,5 +360,5 @@
     if(eye.x>left) wall('west',left,back,0,1,front-back);
     if(eye.x<right) wall('east',right,back,0,1,front-back);
   }
-  root.StudioLocations={site,references,draw};
+  root.StudioLocations={site,references,cardReferences,draw};
 })(globalThis);

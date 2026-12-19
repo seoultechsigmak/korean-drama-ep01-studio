@@ -91,6 +91,26 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
     assert.deepEqual([current.tag],p.stageTags);
     assert.ok(p.refs.some(r=>r.realLocation&&(r.url||r.locationPhoto||r.lookupTitle)));
     const images=p.refs.filter(r=>r.role==='image');
+    const scene=current.board.scene;
+    const views=images.filter(r=>r.realLocation);
+    const site=StudioLocations.site(scene);
+    if(['cafe','library-front','concert'].includes(site)){
+      const cards=StudioLocations.cardReferences(scene,all[i].references);
+      assert.deepEqual(cards.filter(r=>r.role==='location'||r.locationPhoto).map(r=>r.url||r.locationPhoto),
+        views.map(r=>r.url||r.locationPhoto),p.id);
+      assert.ok(!cards.some(r=>r.url?.includes('9e76716a2e0d')),p.id);
+      assert.ok(!p.prompt.includes('첨부: 카페.png.'),p.id);
+      if(site==='concert')assert.deepEqual(views.map(r=>r.locationPhoto),['카페 공연']);
+      else{
+        assert.deepEqual(views.map(r=>path.basename(r.url).replace(/-[a-f0-9]{12}\.png$/,'')),
+          site==='cafe'?['street-cafe']:['library-entrance','library-exterior']);
+        for(const r of views){
+          const sha=crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname,r.url))).digest('hex');
+          assert.ok(r.url.endsWith('-'+sha.slice(0,12)+'.png'));
+          assert.ok(r.guide&&p.prompt.includes(r.guide));
+        }
+      }
+    }
     peak=Math.max(peak,images.length);
     assert.ok(images.length<=(n===30?20:50));
     assert.deepEqual(images.map(r=>r.tag),images.map((r,i)=>'@IMAGE'+(i+1)));
@@ -165,7 +185,8 @@ for(const n of [30,45]) {
   assert.ok(StudioCast.library(data).find(r=>r.castKey==='카페 직원').episodes.includes(k));
 }
 for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 벤치','운동장벤치'],
-  ['아트홀','아트홀'],['구름 마트','구름 마트'],['카라멜 로비','카라멜 로비']]){
+  ['학교 안 카페','교내 카페'],['학교 내부 카페','교내 카페'],['학교 앞 카페','학교 앞 카페'],
+  ['중앙도서관 정문','중앙도서관 정문 정면'],['아트홀','아트홀'],['구름 마트','구름 마트'],['카라멜 로비','카라멜 로비']]){
   const k='6-1';
   data[k]=StudioEpisodeBuilder.build({number:k,title:'기록',assets,paragraphs:[
     'S#1. '+place+' / 낮','- 등장인물: 트랑 / 나디아','트랑이 컵을 들고 나디아에게 건넨다.',
@@ -173,8 +194,13 @@ for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 �
   for(const n of [30,45]){
     const p=make(k,n)[0];assert.deepEqual(p.errors,[]);
     assert.ok(p.refs.some(r=>r.realLocation&&r.label.includes(expected)),place);
+    if(place==='중앙도서관 정문'){
+      assert.equal(p.refs.filter(r=>r.realLocation).length,2);
+      assert.ok(p.prompt.includes('중앙도서관 정문 전경'));
+      assert.equal(data[k].previs_plan.scenes[0].stage.setting,'library-front');
+    }
     assert.equal(p.stageTags.length,1);
     assert.ok(p.prompt.includes('컵')&&p.prompt.includes('yaw'));
   }
 }
-console.log('Passed',total,'staged video groups plus ten new location cases. Max images:',peak);
+console.log('Passed',total,'staged video groups plus eighteen new location cases. Max images:',peak);

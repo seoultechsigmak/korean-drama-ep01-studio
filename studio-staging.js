@@ -36,7 +36,7 @@
   }
   function photosFor(scene,refs) {
     const results=root.StudioLocations.references(scene).map(r=>r.private?
-      {label:r.label,locationPhoto:r.label,url:''}:{label:r.label,url:r.url});
+      {label:r.label,locationPhoto:r.label,url:''}:{label:r.label,url:r.url,guide:r.guide});
     if(!results.length) {
       for(const r of refs)if(r.category==='location'&&r.url)results.push({label:r.label,url:r.url});
     }
@@ -109,7 +109,7 @@
         let prompt=clean(p.prompt,g).replace(promptTag,t=>aliases.get(t.toUpperCase())||t);
         const notes=[];
         for(const r of p.refs.filter(r=>r.realLocation||r.previsSheet)){
-          const line=r.tag+' = '+r.label+(r.realLocation?' · actual site, architecture, materials and fixed furnishings only.':
+          const line=r.tag+' = '+r.label+(r.realLocation?' · '+(r.guide||'actual site, architecture, materials and fixed furnishings only.'):
             r.inherited?' · earlier continuity only. Do not replay.':' · current composition and motion only.');
           const re=new RegExp('^'+r.tag+'[ \\t]*=[^\\n]*','m');
           if(re.test(prompt))prompt=prompt.replace(re,()=>line);else notes.push(line);
