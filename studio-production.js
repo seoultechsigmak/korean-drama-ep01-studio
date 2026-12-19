@@ -307,6 +307,7 @@
         }
         if (!d.open) return;
         answer.replaceChildren(el('strong', [q.workspace, q.project].filter(Boolean).join(' · ')), el('p', q.output, 'prod-meta'));
+        assets.quoted(q.assets);
         const manifest = el('details',undefined,'prod-entry');
         manifest.append(el('summary','Assets · '+q.assets.length+'개 중 '+q.assets.filter(a=>a.action==='생성').length+'개 생성 · 지시문 확인'));
         for (const a of q.assets) manifest.append(el('strong',a.label+' · '+a.action+' · '+a.cost+' 크레딧'), el('p',a.prompt,'prod-meta'));

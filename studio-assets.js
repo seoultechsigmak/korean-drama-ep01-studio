@@ -20,7 +20,7 @@
     r.castSha256 || (r.character || r.category==='prop' ? r.url : (!r.url ? p.scene : r.url))].join('|');
 
   function panel({box, plans, post, el, button, answer}) {
-    const entries = new Map();
+    const entries = new Map(), summaries = new Map();
     for (const p of plans) for (const r of p.refs) {
       if (r.role==='video') continue;
       const key = id(p,r);
@@ -67,12 +67,13 @@
       if (!group.length) continue;
       const details=el('details');
       const summary=el('summary');
+      summaries.set(type,summary);
       details.append(summary);
       if(type==='prop')details.append(el('p','Nano Banana 3 · 1K · 1:1 · 물건 하나의 전체 형태와 재질을 보여 주세요. 인물, 손, 로고, 장소 배경은 제외합니다. 대본에 필요한 글씨와 사진 속 인물만 허용합니다.','prod-meta'));
       function updateCount(){
         const count=group.filter(e=>!files.has(e.key) && (auto(e.r)||e.change?.checked||
           (!e.change && e.text?.value.trim()))).length;
-        summary.textContent=labels[type]+' '+group.length+'개 · '+(count?'생성 예정 '+count+'개':'기존 자료 사용');
+        summary.textContent=labels[type]+' '+group.length+'개 · '+(count?'견적에서 생성 여부 확인 '+count+'개':'기존 자료 사용');
       }
       if((type==='voice'&&needVoice)||type==='location'||group.some(e=>e.r.wardrobe)) details.open=true;
       for (const entry of group) {
@@ -188,6 +189,14 @@
     }
     box.append(assets,el('h3','02　씬별 영상'),el('p','같은 씬의 직전 검수본과 누적 이미지, 이번 묶음에서 말하는 주요 인물과 반복 단역의 음성만 연결합니다.','prod-meta'));
     return {
+      quoted(assets) {
+        for(const [type,summary] of summaries) {
+          const rows=assets.filter(a=>a.category===type);
+          if(!rows.length)continue;
+          const made=rows.filter(a=>a.action==='생성').length;
+          summary.textContent=labels[type]+' '+rows.length+'개 · 기존 자료 '+(rows.length-made)+'개 · 생성 '+made+'개';
+        }
+      },
       lock(locked) { for (const input of assets.querySelectorAll('input,textarea,select,button')) {
         if (locked) {input.dataset.before=String(input.disabled);input.disabled=true;}
         else input.disabled=input.dataset.before==='true';
