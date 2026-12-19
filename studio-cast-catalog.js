@@ -32,10 +32,10 @@ globalThis.StudioCastCatalog = {
       "itemHash": "923d2e7f92e4be413e12843e2b12789a1c1d24841937eb6d7ecaea03cb5008a0"
     },
     "아델": {
-      "url": "media/episodes/2/references/current/characters/ADELE-0c4eef2d7182.png",
-      "sha256": "0c4eef2d71826631069883990e74ebe826df009cd2da4e525fea507cc89b99a4",
-      "filename": "아델.png",
-      "itemHash": "151b7e336f03b228a90c692344a5f398ef4dc27d5acf39955d87efb0839b6869"
+      "url": "media/episodes/2/references/current/characters/ADELE-a9a33b4073f2.png",
+      "sha256": "a9a33b4073f2f1988c1932c739dcf8685493dd0380da0e59c61591afd601efd1",
+      "filename": "아델_소품제거.png",
+      "itemHash": "d8d18555ed5dc2a90deed13e042bab1944ebb13ba785783ad3354ac8bc13ef9d"
     },
     "장홍": {
       "url": "",
@@ -44,10 +44,10 @@ globalThis.StudioCastCatalog = {
       "itemHash": "38f22c68562b0316959dc75853457c5571955d6de594019db12609b3c5d46453"
     },
     "정 선생님": {
-      "url": "media/episodes/3/references/정선생님.png",
-      "sha256": "c164c288184f38fca959cd299bf90a55eca3c22ef5fd4bb4fd09ef54c5926532",
-      "filename": "정 선생님.png",
-      "itemHash": "dd388d85a053cea033cd7222d8db6bccf77948c6e1536dde2ab3e46fd516f466"
+      "url": "media/episodes/3/references/TEACHER_JEONG-9dfb787d6aa1.png",
+      "sha256": "9dfb787d6aa11e9a65a193d2e54ce1e7df0432bd555a33d4950561d0546229bf",
+      "filename": "정선생님_소품제거.png",
+      "itemHash": "059652a3edea7c34f367e3417835fa067ea1aba12e6f062fca54f56e38e71f75"
     },
     "준영": {
       "url": "media/episodes/2/references/current/characters/JUNYOUNG-65c78c0a2420.png",

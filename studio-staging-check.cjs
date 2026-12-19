@@ -39,6 +39,9 @@ for(const limit of [30,45]){
   assert.equal(props(5).length+props(6).length,0);
   assert.equal(new Set(p.flatMap(x=>x.refs.filter(r=>r.category==='prop').map(x=>x.assetKey))).size,3);
   assert.ok(p.every(x=>x.prompt.includes('Use unbranded objects')));
+  assert.ok(p.every(x=>x.prompt.includes('Do not copy optional bags')));
+  assert.ok(p.filter(x=>x.scene===1).every(x=>x.prompt.includes('The bag on the chair belongs to Trang.')));
+  assert.ok(p.filter(x=>x.scene!==1).every(x=>!x.prompt.includes('The bag on the chair belongs to Trang.')));
   assert.ok(make('2-3',limit).some(x=>x.refs.some(r=>r.category==='prop'&&r.label.includes('가족사진'))));
 }
 const catalog=StudioCastCatalog;
