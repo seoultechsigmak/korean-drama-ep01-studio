@@ -84,6 +84,9 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
     }
     assert.equal(p.stageVersion,'previs-v1');
     assert.ok(p.prompt.includes('PREVIS / '+p.id));
+    const direction=p.prompt.split('PREVIS / '+p.id).at(-1).split('END PREVIS')[0];
+    assert.match(direction,/right-hand close-up.*only that portrait for facial identity.*left full-body views/);
+    assert.match(direction,/Never reproduce face masks from a sheet/);
     assert.ok(!/NaN|undefined|Infinity/.test(p.prompt));
     const boards=p.refs.filter(r=>r.previsSheet),current=boards.at(-1);
     assert.equal(boards.length,p.sequence);
@@ -200,6 +203,7 @@ for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 �
       assert.equal(data[k].previs_plan.scenes[0].stage.setting,'library-front');
     }
     assert.equal(p.stageTags.length,1);
+    assert.ok(p.prompt.includes('only that portrait for facial identity'));
     assert.ok(p.prompt.includes('컵')&&p.prompt.includes('yaw'));
   }
 }

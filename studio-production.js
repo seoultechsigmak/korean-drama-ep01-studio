@@ -197,7 +197,7 @@
     box.append(note, select);
   }
 
-  function review(plans) {
+  function review(plans, estimateOnly = false) {
     if (!globalThis.StudioCast || !plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit || (!p.errors?.length&&p.stageVersion!=='previs-v1'))) {
       modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이만 선택하세요.'));
       return;
@@ -268,8 +268,15 @@
       return;
     }
     box.append(el('h3','03　검수 및 후작업 전달'),
+      el('p', '캐릭터시트의 왼쪽 전신은 체형과 의상, 오른쪽 클로즈업은 얼굴 기준입니다. 전신 얼굴의 가림은 시트에서만 허용합니다.', 'prod-meta'),
       el('p', 'GPT가 이미지와 영상의 시간순 프레임을 보고 오류를 찾습니다. 문제가 있으면 승인 상한 안에서 항목당 한 번 수정하고 다시 검사합니다. 통과한 영상만 컷으로 나눠 올립니다.', 'prod-meta'),
       el('p', plans[0].episode+'화 › 컷별영상　·　원본은 로컬 보관', 'prod-destination'), check, answer);
+    // Quote only. The user still has to tick the consent box and press the
+    // trusted approval button. Never submit on navigation.
+    if (estimateOnly) {
+      check.scrollIntoView({block:'center'});
+      void prepare();
+    }
     async function prepare() {
       for (const [f] of inputs) if (!f.reportValidity()) return;
       check.disabled = true;
@@ -333,7 +340,7 @@
         agree.onchange = () => approve.disabled = !agree.checked;
         limit.oninput = () => { agree.checked = false; approve.disabled = true; };
         answer.append(budget, confirm, approve);
-        answer.scrollIntoView({block:'nearest'});
+        approve.scrollIntoView({block:'center'});
       } catch (err) { answer.replaceChildren(el('p', err.message, 'prod-warn')); }
       finally {
         check.disabled = false;
@@ -345,6 +352,15 @@
 
   function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, referenceHTML}) {
     if (!['prompts','previs'].includes(tab)) return;
+    if (onPC && tab==='prompts' && location.hash==='#estimate' && groups.length && !scope && !query) {
+      history.replaceState(null, '', location.pathname + location.search);
+      // Only open the episode and duration explicitly selected at launch.
+      fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(info=>{
+        const b=info.launchBudget;
+        if (!b || b.episode!==episode || b.seconds!==limit || dialog?.open) return;
+        review(StudioAssets.directions(data, StudioVariants.plans(data,episode,groups,groups,edited)), true);
+      }).catch(e=>modal('견적 확인').append(el('p',e.message)));
+    }
     const panel = document.getElementById(tab + '-panel');
     panel.querySelector('.production-bar')?.remove();
     panel.querySelector('.variant-picker')?.remove();

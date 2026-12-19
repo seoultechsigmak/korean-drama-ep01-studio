@@ -115,7 +115,7 @@
           if(re.test(prompt))prompt=prompt.replace(re,()=>line);else notes.push(line);
         }
         const rules=['PREVIS / '+p.id, ...notes,
-          'Use '+[...locs].join(', ')+' for the real location and '+boardTag+' for this segment. Follow its numbered panels in time order as live action. Never show the grid, labels, blocks or photographic bystanders. Use the cast and wardrobe references for appearance.',
+          'Use '+[...locs].join(', ')+' for the real location and '+boardTag+' for this segment. Follow its numbered panels in time order as live action. Never show the grid, labels, blocks or photographic bystanders. On cast sheets with a right-hand close-up, use only that portrait for facial identity and the left full-body views for build and clothes. Never reproduce face masks from a sheet.',
           'The following reviewed staging overrides conflicting camera, position and movement notes. Keep screen direction, eyelines, paths, handedness and prop marks. No mirroring, resets or unmotivated jumps. Keep all scripted dialogue and timing.',
           root.StudioStageText.describe(board.scene,board.entries)];
         const tail=root.StudioPromptFinish?.instructions;
