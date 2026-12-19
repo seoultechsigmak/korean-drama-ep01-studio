@@ -712,7 +712,7 @@
           "framing": "루카스와 맞은편 사선 투숏",
           "targetZ": 1.02,
           "mode": "two",
-          "yaw": -72,
+          "yaw": -91,
           "pitch": 10,
           "span": 3.35
         },
@@ -1354,7 +1354,7 @@
           "targetY": 4.79,
           "targetZ": 1.32,
           "mode": "medium",
-          "yaw": -139,
+          "yaw": -124,
           "pitch": 5,
           "span": 2.12
         },
@@ -2407,7 +2407,7 @@
           "targetY": 3.54,
           "targetZ": 1.25,
           "mode": "ots",
-          "yaw": 69,
+          "yaw": 101,
           "pitch": 7,
           "span": 2.73
         },

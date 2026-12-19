@@ -951,12 +951,10 @@
     function directedFrame(ctx, cut, stage, view, screen, poses, placed, insert, progress) {
         const { camera } = cut;
         const targets = new Set(camera.subjectIds);
-        const focus = (cut.cast || []).filter(a => targets.has(a.id) && visibleAt(a, progress));
         const eyePoint = actor => {
             const p = poses.get(actor.id);
             return view.project(p.x, p.y, 1.54 - 0.35 * p.seat - 0.42 * p.ground + p.bob);
         };
-        const heads = focus.map(eyePoint);
         const queue = [], labels = [];
         const rainOn = cut.rain ?? (stage.setting === "rain" || stage.rain);
         const hands = new Map();
@@ -1047,9 +1045,8 @@
             if (!selected) {
                 if (point.depth < .42) continue;
                 if (insert && Math.hypot(pose.x - insert.pose.x, pose.y - insert.pose.y) > 0.98) continue;
-                // A foreground extra must not obscure the intended face or hand.
-                if (heads.some(p => point.depth < p.depth - 0.08 && Math.abs(point.x - p.x) < point.scale * 0.42 &&
-                    point.y - p.y < point.scale * 0.21 && p.y - point.y < point.scale)) continue;
+                // People crossing a sight line stay in the depth buffer. The
+                // camera plan handles foreground clearance, never a visibility toggle.
                 if (insert && !hands.has(actor.id) && point.depth < view.distance - 0.1 &&
                     Math.abs(point.x - screen.width / 2) < point.scale * 0.27) continue;
             }

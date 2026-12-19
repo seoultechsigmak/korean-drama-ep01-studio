@@ -476,7 +476,7 @@
     for(const [index,shot] of shots.entries()){
       const cam=shot[0].camera, {mode,subjectIds}=cam;
       const portrait=['close','medium','ots'].includes(mode);
-      const marks=[];
+      const marks=[],foreground=[];
       const save=(cut,start)=>{
         const points=[];
         for (const [i,id] of subjectIds.entries()){
@@ -488,6 +488,8 @@
             actor:!!item.name,shoulder:i>0&&mode==='ots',facing:start?item.fromFacing:item.facing});
         }
         marks.push(points);
+        foreground.push(cut.cast.filter(a=>!subjectIds.includes(a.id)&&(start?a.fromVisible:a.visible))
+          .map(a=>[start?a.fromX:a.x,start?a.fromY:a.y,eyeHeight(start?a.fromPose:a.pose)]));
       };
       save(shot[0],true);
       for(const cut of shot)save(cut,false);
@@ -522,8 +524,22 @@
         if(mode==='insert')loss+=(turn(yaw,master)/36)**2;
         if(mode==='wide')loss+=(turn(yaw,cam.yaw)/9)**2;
         if(portrait)loss+=(Math.max(0,Math.abs(turn(yaw,master))-73)/13)**2;
-        for(const frame of frames){
+        for(const [frameIndex,frame] of frames.entries()){
           for(const p of frame)p.screen=p.u/Math.max(.1,span-p.near);
+          // Keep the lens clear of people outside the focal pair. Evaluate
+          // every held mark, including the arrival of a server or classmate.
+          // An actor crossing a wide master remains visible during the walk.
+          if(mode!=='insert' && mode!=='wide')for(const mark of foreground[frameIndex]){
+            const ob=project(...mark), scale=span-ob.near;
+            if(scale<.1)continue;
+            for(const p of frame){
+              if(!p.actor||p.shoulder||ob.near<=p.near+.07)continue;
+              const dx=Math.abs(ob.u-p.screen*scale);
+              const up=(ob.v-p.v*scale/Math.max(.1,span-p.near))*9/16;
+              if(up<-.24||up>1.14||dx>.5)continue;
+              loss+=(Math.max(0,.46-dx)/.073)**2/frames.length;
+            }
+          }
           const hero=frame[0];
           if(portrait && hero?.actor && !hero.shoulder){
             const off=Math.abs(turn(hero.facing,yaw));
