@@ -375,7 +375,7 @@
 
   // Preserve the spoken turn, then the continuous take. Only split a long
   // take across clips when no turn-safe alternative fits the time limit.
-  function planBatches(shots, maxActionTicks) {
+  function planBatches(shots, maxActionTicks, maxVoices) {
     const priorities = ['words', 'cuts', 'held', 'groups', 'waste'];
     const best = [];
     best[shots.length] = { cuts: 0, words: 0, held: 0, groups: 0, waste: 0 };
@@ -389,7 +389,7 @@
         for (const line of shot.item.conti.dialogue) {
           for (const speaker of line.speakers) voices.add(speaker);
         }
-        if (voices.size > 10 && end > start + 1) break;
+        if (voices.size > maxVoices && end > start + 1) break;
         const tail = best[end];
         // A one-second hold leaves at least one second of action in a 2s request.
         if (ticks < 10 || !tail) continue;
@@ -478,7 +478,7 @@
     return [position,...states].filter(Boolean).join(', ') || 'Maintain the established eyeline and positions';
   }
 
-  function happyWanPrompt(scene, shots, references, previsCuts, finish, leadOutTicks, maxSeconds) {
+  function videoPrompt(scene, shots, references, previsCuts, finish, leadOutTicks, maxSeconds) {
     let ticks = 0;
     const stages = shots.map(shot => {
       const start = (ticks / 10).toFixed(2);
@@ -536,7 +536,7 @@
       : 'Timed multishot, ' + total + 's total. Cut only where HARD CUT is marked. CONTINUE keeps the same take.';
     const speech = stages.some(stage => stage.item.conti.dialogue.length);
     const blocks = [
-      ['Happy Wan · 16:9 · 720p · Audio ON · ' + total + 's'],
+      [(maxSeconds === 30 ? 'Muse Video 2.0' : 'Happy Wan') + ' · 16:9 · 720p · Audio ON · ' + total + 's'],
       ['SCENE CONTEXT', scene.id.split('-S')[0].slice(1) + '화 · ' + scene.title, location,
         ...(scene.blockingNotes || [])],
       activeLines.length && ['ACTIVE REFERENCES', ...activeLines],
@@ -562,7 +562,7 @@
 
   function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds) {
     const groups = [];
-    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks);
+    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10);
     if (!batches[0]) throw new Error('마지막 1초를 포함해 ' + maxSeconds + '초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     let start = 0;
     while (start < shots.length) {
@@ -572,7 +572,7 @@
       const id = scene.id + '-G' + pad(batch);
       const references = promptReferences(scene, segment, batch, groups.at(-1)?.id, assets, previsCuts);
       const ticks = segment.reduce((sum, shot) => sum + shot.ticks, 0);
-      const text = happyWanPrompt(scene, segment, references, previsCuts, finish, leadOutTicks, maxSeconds);
+      const text = videoPrompt(scene, segment, references, previsCuts, finish, leadOutTicks, maxSeconds);
       groups.push({
         id, scene_id: scene.id, scene_title: scene.title,
         display_name: 'S#' + scene.scene_number + ' · 생성 초안 ' + batch,

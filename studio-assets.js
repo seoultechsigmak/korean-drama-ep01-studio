@@ -1,0 +1,157 @@
+// Local-only review. A project's Higgsfield ids, voices and files never go to Pages.
+(() => {
+  'use strict';
+  const title = n => n === 30 ? 'Muse Video 2.0' : 'Happy Wan';
+  const labels = {character:'인물·의상',location:'장소',voice:'음성',prop:'소품',etc:'기타'};
+  const files = new Map();
+  const auto = r => !r.url || r.category === 'character';
+  function directions(data,plans) {
+    // Bind clothing to the screenplay, independent of whether a single group or the whole episode is selected.
+    const scenes=data.script?.scenes||[];
+    const costume=/입은|입고|갈아입|차림|복장|의상|유니폼|운동복|옷을|셔츠|재킷|츄리닝|치마|원피스|티셔츠|청바지|정장|점퍼|잠옷|한복|wearing|jacket|sweater|t-shirt|jeans/i;
+    for(const p of plans) for(const r of p.refs) {
+      if(r.category!=='character'||!r.character) continue;
+      const lines=scenes.map(s=>(s.rows||[]).filter(x=>x.kind!=='dialogue' && x.text?.includes(r.character) && costume.test(x.text)).map(x=>x.text));
+      const unique=[...new Set(lines.flat())];
+      const specific=lines[p.scene-1]||[];
+      const context=scenes.filter(s=>s.rows?.some(x=>x.text?.includes(r.character))).map(s=>s.title).join(', ');
+      r.wardrobe=(unique.length>1 && specific.length ? specific.join(' ') : unique.length===1 ? unique[0] : '').slice(0,600);
+      r.background=context.slice(0,480);
+    }
+    return plans;
+  }
+  const id = (p,r) => [p.episode,r.category,r.character || r.assetKey || r.label,r.wardrobe||'',
+    r.character ? r.url : (!r.url ? p.scene : r.url)].join('|');
+
+  function panel({box, plans, post, el, button, answer}) {
+    const entries = new Map();
+    for (const p of plans) for (const r of p.refs) {
+      if (r.role==='video') continue;
+      const key = id(p,r);
+      if (!entries.has(key)) entries.set(key,{r,refs:[],scenes:new Map(),key,episode:p.episode});
+      const entry = entries.get(key);
+      entry.refs.push(r);
+      entry.scenes.set(p.scene, p.sceneTitle || 'S#'+p.scene);
+    }
+    const assets = el('section', undefined, 'prod-assets');
+    const rows = [...entries.values()];
+    const needVoice = rows.some(({r})=>r.role==='audio' && !r.url);
+    assets.append(el('h3','01　에셋 준비'),el('p','기존 인물 사진으로 회차 의상을 만들고, 빠진 장소와 소품을 채웁니다. 직접 첨부한 파일은 그대로 사용합니다.','prod-meta'));
+    const picks=[];
+    let list;
+    if (needVoice) {
+      const note=el('p','음성이 없는 인물은 목소리를 선택하거나 파일을 첨부하세요.','prod-warn');
+      list=button('힉스필드 목소리 불러오기',async()=>{
+        list.disabled=true;
+        try{
+          const {voices} = await post('voices');
+          if (!voices.length) throw Error('사용 가능한 음성이 없습니다. 직접 음성 파일을 첨부하세요.');
+          for (const {select,key} of picks) {
+            const current = select.value;
+            select.replaceChildren(new Option('목소리 선택',''));
+            for (const v of voices) select.append(new Option(v.name+' · '+(v.voice_type==='element'?'내 음성':'기본'), JSON.stringify(v)));
+            select.value = current;
+            if (select.selectedIndex<0) select.selectedIndex=0;
+          }
+          note.textContent='선택한 음색으로 Seed Audio가 한국어 참조 음성을 만듭니다.';
+          note.className='prod-meta';
+          answer.replaceChildren();
+        } catch(err){ note.textContent=err.message; }
+        finally{ list.disabled=false; }
+      });
+      assets.append(note,list);
+    }
+    for (const type of ['character','location','prop','etc','voice']) {
+      const group=rows.filter(e=>e.r.category===type);
+      if (!group.length) continue;
+      const details=el('details');
+      const count=group.filter(e=>auto(e.r)).length;
+      details.append(el('summary', labels[type]+' '+group.length+'개 · '+(count?'생성 예정 '+count+'개':'등록 자료 사용')));
+      if(type==='voice'&&count) details.open=true;
+      for (const entry of group) {
+        const {r,key,scenes}=entry;
+        const row=el('div',undefined,'asset-row');
+        const caption=r.character||r.label;
+        const name = el('strong', caption);
+        const tag = el('small', '', 'asset-mode');
+        row.append(name,tag,el('p',[...scenes.keys()].map(n=>'S#'+n).join(' · '),'prod-meta'));
+        if (type!=='voice') {
+          const text=el('textarea');
+          text.rows=2;
+          text.maxLength=1500;
+          text.placeholder=type==='character'?'회차 의상과 외형 지시':'추가 지시를 입력하면 새 이미지 생성';
+          text.setAttribute('aria-label',caption+' 연출 지시');
+          entry.text=text;
+          if (type==='character') {
+            const costume = r.wardrobe ? [r.wardrobe] : [...new Set(plans.flatMap(p=>p.prompt.split('\n')).filter(line=>
+              line.includes(caption) && /입은|입고|차림|복장|의상|유니폼|운동복|옷을|셔츠|재킷|wearing|jacket|sweater|t-shirt|jeans/i.test(line)))];
+            text.value = ('이번 회차의 배경은 '+(r.background||[...scenes.values()].join(', '))+'. 기존 인물의 얼굴과 체형을 유지하고 대본의 의상을 따르세요. 명시가 없으면 계절과 장소에 맞는 자연스러운 일상복 한 벌을 유지하세요. '+costume.map(x=>x.replace(/^@IMAGE\d+\s*=\s*/,'')).join(' ')).slice(0,1400);
+          } else if (!r.url) {
+            const first=plans.find(p=>entry.refs.some(x=>p.refs.includes(x)));
+            text.value=(r.label+' · '+[...scenes.values()][0]+
+              (/스타트|첫 화면/.test(r.label)?'\n'+(first?.prompt.match(/(?:FIRST FRAME[^\n]*|첫 화면 인물|공간 배치)[\s\S]{1,550}/)?.[0]||''):'')).slice(0,1400);
+          }
+          try { text.value=localStorage.getItem('asset-brief:'+key)??text.value; } catch {}
+          row.append(text);
+        } else if (!r.url) {
+          const select=el('select');
+          select.setAttribute('aria-label',caption+' 목소리');
+          select.append(new Option('먼저 목소리 불러오기',''));
+          picks.push({select,key});
+          entry.select=select;
+          row.append(select);
+        }
+        const file=el('input');
+        file.type='file';
+        file.setAttribute('aria-label',caption+' 자료 직접 첨부');
+        file.accept=type==='voice'?'.wav,.mp3,.m4a':'.png,.jpg,.jpeg,.webp';
+        entry.file=file;
+        const sync=()=>{
+          const f=files.get(key);
+          clear.hidden=!f;
+          tag.textContent=f?'첨부 · '+f.name:entry.select?'Seed Audio':auto(r)||entry.text?.value.trim()?'Seedream 5.5 · 1K':'기존 파일';
+          if(entry.text)entry.text.disabled=!!f;
+          if(entry.select)entry.select.disabled=!!f;
+          answer.replaceChildren();
+        };
+        if(entry.text)entry.text.oninput=()=>{
+          try { localStorage.setItem('asset-brief:'+key,entry.text.value); } catch {}
+          sync();
+        };
+        if(entry.select)entry.select.onchange=sync;
+        file.onchange=()=>{
+          if (file.files[0]) files.set(key,file.files[0]); else files.delete(key);
+          sync();
+        };
+        row.append(file);
+        const clear = button('첨부 해제',()=>{file.value='';files.delete(key);sync();});
+        row.append(clear);
+        sync();
+        details.append(row);
+      }
+      assets.append(details);
+    }
+    box.append(assets,el('h3','02　씬별 영상'),el('p','같은 씬의 직전 검수본과 누적 이미지, 이 묶음의 대사 화자만 연결합니다.','prod-meta'));
+    return {
+      lock(locked) { for (const input of assets.querySelectorAll('input,textarea,select,button')) {
+        if (locked) {input.dataset.before=String(input.disabled);input.disabled=true;}
+        else input.disabled=input.dataset.before==='true';
+      }},
+      async apply(){
+        for (const {r,key,select} of rows) if(select&&!files.has(key)&&!select.value)
+          throw Error((r.character||r.label)+' 목소리를 선택하거나 음성을 첨부하세요.');
+        for(const {refs,key,select,text} of rows){
+          const f=files.get(key);
+          const token=f?(await post('attachment',{},f)).attachment:null;
+          for (const ref of refs){
+            delete ref.voice;delete ref.attachment;delete ref.brief;
+            if (token) ref.attachment=token;
+            else if (select) ref.voice=JSON.parse(select.value);
+            else if (text) ref.brief=text.value.trim();
+          }
+        }
+      }
+    };
+  }
+  globalThis.StudioAssets = {title,panel,directions};
+})();

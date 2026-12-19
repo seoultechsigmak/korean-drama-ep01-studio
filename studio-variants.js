@@ -3,10 +3,22 @@
   'use strict';
   const cache = new WeakMap();
   const isAsset = r => /^@(IMAGE|AUDIO)\d+$/.test(r.tag);
+  const isVoice = r => r.tag?.startsWith('@AUDIO') || ['audio','음성'].includes(r.kind);
   const refKey = r => {
-    const type = r.tag.startsWith('@AUDIO') || ['audio','음성'].includes(r.kind) ? 'AUDIO' : 'IMAGE';
+    if (r.assetKey) return r.assetKey;
+    const type = isVoice(r) ? 'AUDIO' : 'IMAGE';
     return type + ':' + (r.sha256 || r.url || r.filename || r.label);
   };
+  const model = limit => limit === 30 ? 'muse_video_2_0' : 'happy_wan';
+  const title = limit => limit === 30 ? 'Muse Video 2.0' : 'Happy Wan';
+  const heading = (text,limit) => text.replace(/^(Happy Wan|Muse Video 2\.0)(?= · )/, title(limit));
+  function classify(r) {
+    const character = r.character || r.label?.match(/^(.+?) (?:캐릭터시트|외형 참조|음색)/)?.[1] || '';
+    const category = r.category || (isVoice(r) ? 'voice' : character ? 'character' :
+      r.role?.startsWith('location') || r.kind === '스타트 프레임' || /장소|씬 공통 공간/.test(r.label) ? 'location' :
+      r.depends_on_group ? 'etc' : 'prop');
+    return {character,category};
+  }
   const atLimit = (id, limit) => id.replace(/-G(\d+)$/, '-' + limit + 's-G$1');
   const replaceTags = (text, map) => text.replace(/@(?:IMAGE|AUDIO|VIDEO)\d+/gi, t => map.get(t.toUpperCase()) || t);
   const definitions = text => new Map([...text.matchAll(/^(@(?:IMAGE|AUDIO|VIDEO)\d+)\s*=[ \t]*(.*)$/gmi)]
@@ -66,7 +78,9 @@
     return remap(text) + (add.length ? '\n\n참조\n' + add.join('\n') : '');
   }
 
-  function carry(raw, limit) {
+  // Reconstruct the previous dual-length templates. Their text hash identifies
+  // existing browser edits and their old tags must be translated by identity.
+  function oldTemplates(raw, limit) {
     let last;
     const pool = new Map(), optional = new Map();
     const counters = {IMAGE:0, AUDIO:0};
@@ -112,9 +126,126 @@
       refs.push(...optional.values());
       const row = {...g, id, limit, previousId:prev?.id || '', references:refs,
         requires_previous_generated_video:!!prev, tagMap, sourceGroup:g, text_url:null};
-      row.text = rebuild(row, g.text);
+      row.text = rebuild(row, heading(g.text,45));
       last = row;
       return row;
+    });
+  }
+
+  // A voice is bound to an actual dialogue cue, including a line off camera.
+  // Never infer a speaker from an actor's presence in an image or an old tag.
+  function cue(line) {
+    const name = line.match(/^Spoken once by (.+?)(?:,\s*off screen)?[:：]/i)?.[1] ||
+      line.match(/^대사\s*·\s*(.+?)\s*\(화면/)?.[1] ||
+      line.match(/^(?:발화\s+\S+\s+)?\[[\d.]+\s*[-–—~]\s*[\d.]+초\]\s*(?:—\s*)?(.+?)\s*\(@AUDIO/i)?.[1];
+    return name ? name.split(/\s*[&＆/]\s*/).map(n => n.trim()).filter(Boolean) : [];
+  }
+
+  function voiced(group, text, source = group) {
+    const lines = heading(text,group.limit).split(/\r?\n/);
+    const speakers = [...new Set(lines.flatMap(l => cue(l.trim())))];
+    const images = group.references.filter(r => !isVoice(r));
+    const defs = definitions(text);
+    const catalog = new Map();
+    for (const r of [...(root.StudioReferenceLibrary || []), ...(group.previousTemplate?.references || []), ...source.references]) {
+      if (isVoice(r)) catalog.set(classify(r).character, r);
+    }
+    const voiceLines = [];
+    const voices = speakers.map((character, index) => {
+      const tag = '@AUDIO' + (index + 1);
+      const base = catalog.get(character) || {kind:'audio',url:'',filename:'',status:'pending_reference'};
+      const label = base.label || character + ' 음색 참조';
+      const r = {...base, tag, label, character, role:'voice', category:'voice',
+        assetKey:'AUDIO:' + character, inherited:false, firstGroup:group.id, used_here:true};
+      const desc = defs.get(base.tag);
+      const matches = v => v && (v === character || v.startsWith(character + ' ') || v.startsWith(character + '('));
+      const custom = [...defs].find(([t,line])=>t.startsWith('@AUDIO') && matches(line))?.[1];
+      const original = source.references.includes(base) && desc && !speakers.some(n=>n!==character && desc.startsWith(n+' '));
+      voiceLines.push(tag + ' = ' + (custom || (original && desc) || usage(r)));
+      return r;
+    });
+    const output = lines.filter(l => !/^\s*@AUDIO\d+\s*=/i.test(l)).map(line => {
+      const names = cue(line.trim());
+      // The two earlier CUT templates identify the voice explicitly in each
+      // timed cue. Joint speakers keep separate slots in their original order.
+      if (!names.length || !line.includes('(@AUDIO')) return line;
+      return line.replace(/@AUDIO\d+(?:\s*\+\s*@AUDIO\d+)*/i,
+        names.map(name=>'@AUDIO'+(speakers.indexOf(name)+1)).join(' + '));
+    });
+    let start = output.findIndex(line=>/^(?:참조|ACTIVE REFERENCES)\s*$/.test(line));
+    if (voiceLines.length) {
+      if (start < 0) {
+        start = output.length + 1;
+        output.push('', '참조');
+      }
+      while (/^@(IMAGE|VIDEO)\d+\s*=/.test(output[start+1])) start++;
+      output.splice(start+1,0,...voiceLines);
+    }
+    return {text:output.join('\n'), speakers, references:images.concat(voices)};
+  }
+
+  function upgrade(group, text, old) {
+    const previous = old || group.previousTemplate;
+    const src = old ? text : rebuild(previous, text, true);
+    const used = new Map(group.references.filter(r=>r.tag.startsWith('@IMAGE')).map(r=>[r.assetKey,r]));
+    const map = new Map(previous.references.filter(r=>r.tag.startsWith('@IMAGE'))
+      .map(r=>[r.tag,used.get(refKey(r))?.tag || r.tag]));
+    const extra = [...new Set(src.match(/@IMAGE\d+/g) || [])].filter(t=>!map.has(t))
+      .sort((a,b)=>Number(a.slice(6))-Number(b.slice(6)));
+    extra.forEach((t,i)=>map.set(t,'@IMAGE'+(used.size+i+1)));
+    const remapped = replaceTags(src,map);
+    const seen = definitions(remapped);
+    const additions = [...used.values()].filter(r=>!seen.has(r.tag)).map(r=>r.tag+' = '+usage(r));
+    const header = /^(참조|ACTIVE REFERENCES)[ \t]*\r?\n(?:@(?:IMAGE|VIDEO)\d+[ \t]*=[^\n]*\n)*/m;
+    let next = remapped;
+    if (additions.length) {
+      next = header.test(next) ? next.replace(header,s=>s+additions.join('\n')+'\n') :
+        next + '\n\n참조\n' + additions.join('\n');
+    }
+    // A newly enabled location or prop can precede an actor who appears
+    // later. Keep the printed attachment order numerically aligned as well.
+    next = next.replace(/(?:^@IMAGE\d+[ \t]*=[^\n]*\n)+/gm, block =>
+      block.trimEnd().split('\n').sort((a,b)=>parseInt(a.slice(6),10)-parseInt(b.slice(6),10)).join('\n')+'\n');
+    return voiced(group,next,previous);
+  }
+
+  const migrate = (group,text,old) => upgrade(group,text,old).text;
+
+  function carry(raw, limit, cuts = []) {
+    const templates = oldTemplates(raw,limit);
+    const byShot = new Map(cuts.map(c => [c.id,c]));
+    const props = new Map();
+    for (const g of templates) {
+      if (!props.has(g.scene_id)) props.set(g.scene_id,new Set());
+      for (const id of g.shot_ids) {
+        for (const p of byShot.get(id)?.props || []) {
+          if (p.type === 'handheld' && (p.visible || p.fromVisible)) props.get(g.scene_id).add(p.label);
+        }
+      }
+    }
+    const images = new Map();
+    return templates.map(t=>{
+      if (!t.previousId) images.clear();
+      const references = t.references.filter(r=>r.depends_on_group);
+      const pending = [...props.get(t.scene_id)];
+      const inventory = t.references.filter(r=>!r.depends_on_group && !isVoice(r));
+      // A single scene prop sheet keeps all handheld objects consistent
+      // without using an image slot for every pencil or book in a classroom.
+      if (pending.length && !t.previousId) inventory.push({kind:'image', role:'prop',
+        label:'소품 시트 · '+pending.join(', '), status:'pending_reference', url:'', filename:''});
+      for (const r of inventory) {
+        const key = refKey(r);
+        if (!images.has(key)) {
+          images.set(key,{...r,...classify(r),assetKey:key,tag:'@IMAGE'+(images.size+1),firstGroup:t.id});
+        }
+      }
+      for (const r of images.values()) {
+        const inherited = r.firstGroup !== t.id;
+        const laterStart = inherited && r.kind === '스타트 프레임';
+        references.push({...r, inherited, ...(laterStart ? {kind:'image',role:'location',label:'씬 공통 스타트 이미지 · 공간과 조명 유지'} : {})});
+      }
+      const g = {...t, previousTemplate:t, references, model:model(limit)};
+      return {...g,...upgrade(g,t.text,t)};
     });
   }
 
@@ -126,7 +257,7 @@
     if (!variants.has(limit)) {
       const raw = data.prompt_variants?.[limit] ?? (limit === 45 ? data.team_prompt_groups :
         root.StudioLegacyGroups.build(data, episode, limit));
-      variants.set(limit, carry(raw, limit));
+      variants.set(limit, carry(raw, limit, data.previs_plan?.cuts));
     }
     return variants.get(limit);
   }
@@ -142,8 +273,9 @@
       if (!scenes.has(g.scene_id)) continue;
       if (scene !== g.scene_id) {
         scene = g.scene_id;
-        pool = {IMAGE:new Map(), AUDIO:new Map()};
+        pool = {IMAGE:new Map()};
       }
+      pool.AUDIO = new Map();
       const p = root.StudioShotPlan.build({team_prompt_groups:all}, episode, g, edited(g).text);
       const aliases = new Map(), active = new Set();
       for (const r of p.refs.filter(isAsset)) {
@@ -167,11 +299,14 @@
         p.warnings.push('앞 묶음에 직접 추가한 자료를 유지합니다. 최종 본문의 태그 순서를 확인하세요.');
       }
       p.refs = [...assets.map(r => ({...r})), ...p.refs.filter(r => !isAsset(r))];
-      if (pool.IMAGE.size > 50 || pool.AUDIO.size > 10) p.errors.push('참조 이미지 50개 또는 음성 10개 한도를 넘었습니다. 자료를 확인하세요.');
+      const [imageMax,audioMax] = p.limit === 30 ? [20,5] : [50,10];
+      if (pool.IMAGE.size > imageMax || pool.AUDIO.size > audioMax) {
+        p.errors.push(title(p.limit)+'의 이미지 '+imageMax+'개 또는 음성 '+audioMax+'개 한도를 넘었습니다. 묶음을 나눠 주세요.');
+      }
       result.push(p);
     }
     return result;
   }
 
-  root.StudioVariants = {groups, plans, carry, refKey, migrate:(group, text) => rebuild(group, text, true)};
+  root.StudioVariants = {groups, plans, carry, refKey, migrate, voiced, classify, model};
 })(typeof window !== 'undefined' ? window : globalThis);

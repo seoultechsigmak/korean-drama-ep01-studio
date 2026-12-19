@@ -125,6 +125,9 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     for (const [i,p] of jobs.entries()) {
       assert.deepEqual(p.errors,[],p.id);
       assert.equal(p.prompt,groups[i].text);
+      const old = groups[i].previousTemplate;
+      assert.equal(StudioVariants.migrate(groups[i],old.text,old),p.prompt,p.id+' dual-length migration');
+      if (limit===45) assert.equal(StudioVariants.migrate(groups[i],groups[i].sourceGroup.text),p.prompt,p.id+' migration');
       assert.equal(p.limit,limit);
       assert.ok(p.id.includes('-'+limit+'s-') && !allIds.has(p.id));
       allIds.add(p.id);
@@ -134,9 +137,20 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
       if (first) keep.clear();
       assert.equal(p.previousId,first ? '' : previous.id);
       assert.deepEqual(p.refs.filter(r=>r.previous).map(r=>r.tag),first?[]:['@VIDEO1']);
-      const current = new Map(p.refs.filter(r=>!r.previous).map(r=>[r.tag,r.assetKey]));
+      assert.ok(p.sceneTitle && p.sceneTitle===groups[i].scene_title);
+      assert.equal(p.model,limit===30?'muse_video_2_0':'happy_wan');
+      assert.ok(p.prompt.startsWith(limit===30?'Muse Video 2.0 ·':'Happy Wan ·'));
+      const images = p.refs.filter(r=>r.role==='image');
+      const audio = p.refs.filter(r=>r.role==='audio');
+      assert.ok(images.length<=(limit===30?20:50));
+      assert.ok(audio.length<=(limit===30?5:10));
+      assert.deepEqual(audio.map(r=>r.character),p.speakers);
+      assert.ok(audio.every((r,i)=>r.tag==='@AUDIO'+(i+1) && r.category==='voice' && r.character && r.assetKey));
+      assert.ok(images.every(r=>r.category && (r.category!=='character'||r.character) && r.assetKey));
+      assert.deepEqual([...p.prompt.matchAll(/^(@IMAGE\d+) = /gm)].map(m=>m[1]),images.map(r=>r.tag));
+      const current = new Map(images.map(r=>[r.tag,r.assetKey]));
       for (const [t,k] of keep) assert.equal(current.get(t),k,p.id+' '+t);
-      for (const r of groups[i].sourceGroup.references.filter(r=>/^@(IMAGE|AUDIO)/.test(r.tag))) {
+      for (const r of groups[i].sourceGroup.references.filter(r=>/^@IMAGE/.test(r.tag))) {
         assert.ok([...current.values()].includes(StudioVariants.refKey(r)),p.id+' '+r.tag);
       }
       assert.equal(new Set(current.values()).size,current.size);
@@ -150,14 +164,52 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
 assert.deepEqual(stats[45],{groups:56, shots:467, linked:25});
 assert.deepEqual(stats[30],{groups:86, shots:469, linked:55});
 const source = StudioVariants.groups(ep,'2-2',45);
-const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE8 = 펜\n@AUDIO5 = 보조 음색'}:g;
+const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE9 = 펜\n@AUDIO5 = 보조 음색'}:g;
 const [later] = StudioVariants.plans(ep,'2-2',source,[source[1]],priorEdit);
 assert.deepEqual(later.errors,[]);
-assert.ok(later.refs.find(r=>r.tag==='@AUDIO5' && !r.url));
-assert.ok(later.refs.find(r=>r.tag==='@AUDIO6' && r.url && r.label.includes('루카스')));
-assert.ok(later.refs.find(r=>r.tag==='@IMAGE8' && !r.url));
-assert.match(later.prompt,/@AUDIO6 = 루카스/);
-assert.match(later.prompt,/@IMAGE8 = /);
+assert.ok(!later.prompt.includes('보조 음색'));
+assert.ok(later.refs.find(r=>r.role==='audio' && r.url && r.character==='루카스'));
+assert.ok(later.refs.find(r=>r.tag==='@IMAGE9' && !r.url));
+assert.match(later.prompt,/@AUDIO\d+ = 루카스/);
+assert.match(later.prompt,/@IMAGE9 = /);
 assert.ok(StudioShotPlan.build(ep,'2-2',source[1],source[1].text.replaceAll('@IMAGE1','')).errors.length);
 assert.equal(StudioVariants.migrate(source[1],source[1].sourceGroup.text+'\n추가 지시'),source[1].text+'\n추가 지시');
-console.log('Two limits, unique ids, cumulative references, manual slots, imported episode and legacy edits passed.',stats);
+const cafe = StudioVariants.groups(episodes['2-1'],'2-1',30);
+const fourth = cafe.find(g=>g.id==='E2-1-S02-30s-G04');
+assert.deepEqual(fourth.speakers,['아델','루카스','김 선생님']);
+assert.doesNotMatch(fourth.text,/@AUDIO\d+ = (나디아|트랑|장홍)/);
+const oldCopy = StudioVariants.migrate(fourth, fourth.previousTemplate.text+'\n추가 지시', fourth.previousTemplate);
+assert.equal(oldCopy,fourth.text+'\n추가 지시');
+const oldManual = StudioVariants.migrate(source[0],source[0].previousTemplate.text+'\n@IMAGE8 = 수첩',source[0].previousTemplate);
+assert.match(oldManual,/@IMAGE9 = 수첩/);
+const [edited] = StudioVariants.plans(episodes['2-1'],'2-1',cafe,[fourth],g=>({...g,
+  text:g.text.replace('Spoken once by 아델:', 'Spoken once by 미오, off screen:')+'\n@AUDIO6 = 아델 음성'}));
+assert.deepEqual(edited.errors,[]);
+assert.deepEqual(edited.speakers,['미오','루카스','김 선생님']);
+assert.doesNotMatch(edited.prompt,/@AUDIO\d+ = 아델/);
+assert.match(edited.prompt,/@AUDIO1 = 미오/);
+assert.ok(edited.refs.find(r=>r.category==='voice'&&r.character==='미오'));
+const testScript = draft({number:'5-2',title:'음성 선택',paragraphs:[
+  'S#1. 처음 가는 연습실 / 낮', '- 등장인물: 트랑 / 루카스 / 나디아',
+  '트랑&루카스\t반가워요!', '시우(화면 밖)\t네, 저도요.',
+  'S#2. 안뜰 / 낮', '트랑이 걸어간다.'
+].map(text=>({text}))});
+const voiceGroups = StudioVariants.groups(testScript,'5-2',30);
+assert.deepEqual(voiceGroups[0].speakers,['트랑','루카스','시우']);
+assert.deepEqual(voiceGroups.at(-1).speakers,[]);
+assert.ok(voiceGroups[0].references.some(r=>r.category==='location' && !r.url && r.tag.startsWith('@IMAGE')));
+assert.doesNotMatch(voiceGroups.at(-1).text,/@AUDIO/);
+const crowded = draft({number:'5-3',title:'대화',paragraphs:['S#1. 합창실 / 낮',
+  ...['트랑','아델','나디아','장홍','교장선생님','루카스','미오','부장'].map(n=>n+'\t네!')].map(text=>({text}))});
+const short = StudioVariants.groups(crowded,'5-3',30);
+assert.ok(short.length>1 && short.every(g=>g.speakers.length<=5));
+assert.equal(StudioVariants.groups(crowded,'5-3',45)[0].speakers.length,8);
+const [over] = StudioVariants.plans(crowded,'5-3',short,[short[0]],g=>({...g,
+  text:g.text+'\nSpoken once by 선배&후배&코치: “네.”'}));
+assert.ok(over.errors.some(e=>e.includes('음성 5개')));
+const [noSpeech] = StudioVariants.plans(episodes['2-1'],'2-1',cafe,[fourth],g=>({...g,
+  text:g.text.replace(/^Spoken once by .*$/gm,'')}));
+assert.deepEqual(noSpeech.speakers,[]);
+assert.ok(noSpeech.refs.every(r=>r.role!=='audio'));
+assert.doesNotMatch(noSpeech.prompt,/@AUDIO/);
+console.log('Two limits, models, active speakers, image continuity, manual slots, imported episode and legacy edits passed.',stats);

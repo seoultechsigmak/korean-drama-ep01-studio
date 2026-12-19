@@ -33,6 +33,10 @@
     if (!edits.has(key)) {
       try {
         let value = localStorage.getItem(key);
+        if (value === null && g.previousTemplate) {
+          const old = localStorage.getItem(revision(g.previousTemplate));
+          if (old !== null) value = StudioVariants.migrate(g, old, g.previousTemplate);
+        }
         if (value === null && g.limit === 45 && g.sourceGroup) {
           const old = localStorage.getItem(revision(g.sourceGroup));
           if (old !== null) value = StudioVariants.migrate(g, old);
@@ -40,7 +44,7 @@
         if (value !== null) edits.set(key, value.replace(/16:9 · 1080p (?=· (?:Audio ON|오디오 켬))/, '16:9 · 720p '));
       } catch {}
     }
-    return edits.has(key) ? {...g, text: edits.get(key), text_url: ''} : g;
+    return edits.has(key) ? {...g, ...StudioVariants.voiced(g, edits.get(key)), text_url: ''} : g;
   }
   let session;
   async function post(action, data = {}, file) {
@@ -104,7 +108,9 @@
           const row = el('section', undefined, 'prod-entry');
           row.append(el('strong', item.id + ' · ' + item.cost + ' 크레딧'));
           if (item.job) row.append(el('p', item.job, 'prod-meta'));
+          if (item.stage) row.append(el('p',item.stage+(item.note?' · '+item.note:''),item.note?'prod-warn':'prod-meta'));
           if (item.result) {
+            if (item.result.reviewed) row.append(el('strong',(item.result.corrected?'수정 후 재검수':'GPT 검수')+' 통과 · 컷별영상 '+item.result.delivered+'개 전달'));
             row.append(el('p', '원본 1개 · 샷 ' + item.result.clips.length + '개 저장 완료'));
             const more = el('details');
             more.append(el('summary', '저장 파일 보기'), el('pre', [item.result.original, ...item.result.clips].join('\n')));
@@ -173,12 +179,13 @@
     const check = button('폴더와 예상 비용 확인', prepare, 'primary');
     const shots = plans.reduce((a, p) => a + p.shots.length, 0);
     box.append(el('strong', plans[0].episode + '화 · ' + plans[0].limit + '초 버전 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
-      el('p', 'Happy Wan · 720p · 16:9 · 오디오 포함 · 생성 길이는 초 단위로 올립니다.', 'prod-meta'));
+      el('p', StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'));
+    const assets = StudioAssets.panel({box, plans, post, el, button, answer});
     const all = new Set(plans.map(p => p.id));
     for (const p of plans) {
       const row = el('section', undefined, 'prod-entry');
       row.append(el('strong', p.episode + '화 › S#' + p.scene + '　묶음 ' + p.sequence),
-        el('p', p.duration + '초 → ' + Math.ceil(p.duration) + '초 생성 · ' + p.shots.length + '샷'));
+        el('p', p.duration + '초 → ' + Math.max(p.limit===30?4:2,Math.ceil(p.duration)) + '초 생성 · ' + p.shots.length + '샷'));
       const more = el('details');
       more.append(el('summary', '최종 프롬프트와 분할 시간'),
         el('pre', p.shots.map(s => 'SH' + String(s.num).padStart(2,'0') + '　' + s.start + '–' + s.end + '초').join('\n') + '\n\n' + p.prompt));
@@ -188,7 +195,7 @@
       for (const r of p.refs) {
         const label = el('label', r.tag + ' · ' + (r.previous ? p.previousId + ' 생성 영상' : r.label + (r.inherited ? ' · 앞 묶음 유지' : '')));
         label.className = 'prod-file';
-        if (!r.url && !(r.previous && all.has(p.previousId))) {
+        if (r.role==='video' && !r.url && !(r.previous && all.has(p.previousId))) {
           const key = [p.episode,p.limit,p.scene,r.assetKey || p.id,r.tag].join('|');
           if (fields.has(key)) {
             inputs.push([fields.get(key),r,key]);
@@ -228,13 +235,17 @@
       for (const msg of problems) box.append(el('p', msg, 'prod-warn'));
       return;
     }
-    box.append(check, answer);
+    box.append(el('h3','03　검수 및 후작업 전달'),
+      el('p', 'GPT가 이미지와 영상의 시간순 프레임을 보고 오류를 찾습니다. 문제가 있으면 승인 상한 안에서 항목당 한 번 수정하고 다시 검사합니다. 통과한 영상만 컷으로 나눠 올립니다.', 'prod-meta'),
+      el('p', plans[0].episode+'화 › 컷별영상　·　원본은 로컬 보관', 'prod-destination'), check, answer);
     async function prepare() {
       for (const [f] of inputs) if (!f.reportValidity()) return;
       check.disabled = true;
+      assets.lock(true);
       for (const [f] of inputs) f.disabled = true;
       answer.replaceChildren(el('p', '저장 위치·자료·폴더·비용을 확인하고 있습니다…'));
       try {
+        await assets.apply();
         const cache = new Map();
         for (const [file, r, key] of inputs) {
           delete r.attachment;
@@ -244,27 +255,31 @@
             r.attachment = cache.get(f);
           }
         }
-        const q = await post('prepare', {reviewed:true, plans, resolution:'720p', aspect_ratio:'16:9'});
-        if (q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
+        const q = await post('prepare', {workflow:'delivery-1', reviewed:true, plans, resolution:'720p', aspect_ratio:'16:9'});
+        if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
         }
         if (!d.open) return;
         answer.replaceChildren(el('strong', [q.workspace, q.project].filter(Boolean).join(' · ')), el('p', q.output, 'prod-meta'));
+        const manifest = el('details',undefined,'prod-entry');
+        manifest.append(el('summary','Assets · '+q.assets.length+'개 중 '+q.assets.filter(a=>a.action==='생성').length+'개 생성 · 지시문 확인'));
+        for (const a of q.assets) manifest.append(el('strong',a.label+' · '+a.action+' · '+a.cost+' 크레딧'), el('p',a.prompt,'prod-meta'));
+        answer.append(manifest);
         for (const line of q.lines) {
           answer.append(el('p', (line.newFolder ? '폴더 생성' : '기존 폴더') + ' · ' + line.original + ' · ' + line.cost + ' 크레딧'));
           const p = plans.find(p => p.id === line.id);
           for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
         }
         answer.append(el('strong', '예상 합계 ' + q.total + ' 크레딧'), el('p',
-          '참조 자료를 반영한 최종 견적이 상한을 넘으면 해당 영상부터 멈춥니다. 승인은 15분 동안 유효합니다.', 'prod-meta'));
+          '예상 합계는 수정 비용을 제외한 금액입니다. 기본 상한에는 영상 한 묶음의 예상 비용을 추가했습니다. 에셋·영상·수정 누계가 상한을 넘기 전에 중지합니다. 승인 대기 시간은 15분입니다.', 'prod-meta'));
         const budget = el('label', '허용할 최대 크레딧　');
         const limit = el('input');
-        Object.assign(limit, {type:'number', min:String(q.total), value:String(q.total), required:true, step:'any'});
+        Object.assign(limit, {type:'number', min:String(q.total), value:String(+(q.total+q.reserve).toFixed(6)), required:true, step:'any'});
         budget.append(limit);
         const confirm = el('label', undefined, 'prod-agree');
         const agree = el('input');
         agree.type = 'checkbox';
-        confirm.append(agree, '구도와 최종 프롬프트, 첨부 자료 및 비용을 확인했습니다.');
+        confirm.append(agree, '에셋·영상 생성, GPT 검수용 이미지와 지시문 전송, 오류 수정 및 컷별영상 업로드를 이 상한 안에서 승인합니다.');
         const approve = button('폴더 생성 및 영상 생성 승인', async event => {
           if (!event.isTrusted || !agree.checked || !limit.reportValidity() || !d.open || !answer.contains(approve)) return;
           approve.disabled = check.disabled = agree.disabled = limit.disabled = true;
@@ -286,6 +301,7 @@
       } catch (err) { answer.replaceChildren(el('p', err.message, 'prod-warn')); }
       finally {
         check.disabled = false;
+        assets.lock(false);
         for (const [f] of inputs) f.disabled = false;
       }
     }
@@ -319,7 +335,7 @@
       choice.setAttribute('aria-pressed',String(limit===seconds));
       options.append(choice);
     }
-    picker.append(options, el('span','같은 씬에서는 직전 영상과 앞서 쓴 이미지·음성을 유지합니다.', 'prod-meta'));
+    picker.append(options, el('span',StudioAssets.title(limit)+' · 720p　직전 검수본과 이미지는 이어 쓰고, 음성은 실제 화자만 첨부합니다.', 'prod-meta'));
     panel.prepend(picker);
     if (tab === 'previs') {
       const n = new Set(included.map(g => g.scene_id)).size;
@@ -342,7 +358,7 @@
     const go = button('선택한 영상 검토', () => {
       const chosen = selected();
       if (chosen.length && chosen.every(g => reviewed.has(g))) {
-        review(StudioVariants.plans(data, episode, groups, chosen, edited));
+        review(StudioAssets.directions(data,StudioVariants.plans(data, episode, groups, chosen, edited)));
       }
     }, 'primary');
     const toggle = button('모두 선택', () => {
@@ -384,7 +400,7 @@
         if (changed) edits.set(key, area.value); else edits.delete(key);
         reset.hidden = !changed;
         try {
-          if (changed || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)) {
+          if (changed || (g.previousTemplate && localStorage.getItem(revision(g.previousTemplate))!==null) || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)) {
             localStorage.setItem(key, area.value);
           } else localStorage.removeItem(key);
           info.textContent = changed ? '수정본 저장됨' : '제작실 원문';
@@ -403,6 +419,16 @@
       document.getElementById('search').value = '';
       setTab('previs');
     }), toggle, go);
+    if (!scope && !query && rows.length===groups.length) {
+      const full = button(episode+'화 전체 검토',()=>{
+        if (!groups.every(g=>reviewed.has(g))) return;
+        for(const row of rows) row.pick.checked=true;
+        update();
+        go.click();
+      });
+      full.disabled=!groups.every(g=>reviewed.has(g));
+      actions.append(full);
+    }
     if (onPC) actions.append(button('진행 내역', historyPanel));
     if (onPC && onMac) actions.append(button('Mac 생성 설정', configureMac));
     update();

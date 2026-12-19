@@ -119,8 +119,15 @@
           }
           plan.previousId = r.depends_on_group;
         }
-        const role = r?.kind === '스타트 프레임' ? 'start_image' : type.toLowerCase();
-        plan.refs.push({ tag, role, url: r?.url || '', label: r?.label || r?.filename || custom.get(tag) || tag, previous,
+        // Start images cannot accompany the other reference roles. The legacy
+        // production still has a timed opening, used as a regular image input.
+        const role = !group.limit && r?.kind === '스타트 프레임' ? 'start_image' : type.toLowerCase();
+        const label = r?.label || r?.filename || custom.get(tag) || tag;
+        const details = group.limit ? root.StudioVariants.classify(r || {tag,label}) : {};
+        if (group.limit && type === 'AUDIO' && !plan.speakers.includes(details.character)) {
+          plan.errors.push(tag + '에 해당하는 발화자를 확인하세요.');
+        }
+        plan.refs.push({ tag, role, url: r?.url || '', label, previous, ...details,
           inherited:!!r?.inherited,
           assetKey:group.limit && r && !previous ? root.StudioVariants.refKey({...r,tag}) : '' });
       }
@@ -138,6 +145,15 @@
       id, episode: String(episode), scene, sequence, limit:group.limit || 45, prompt: String(prompt || ''),
       duration: group.generation_seconds, shots: [], refs: [], previousId: '', warnings: [], errors: []
     };
+    if (group.limit) {
+      const active = root.StudioVariants.voiced(group,plan.prompt);
+      plan.speakers = active.speakers;
+      plan.sceneTitle = group.scene_title;
+      plan.model = root.StudioVariants.model(group.limit);
+      if (!plan.prompt.trim()) plan.errors.push('프롬프트가 비어 있습니다.');
+      plan.prompt = active.text;
+      group = {...group, references:active.references};
+    }
     if (!scene || !sequence || match[1] !== plan.episode) plan.errors.push('회차와 생성 묶음 번호가 맞지 않습니다.');
     if ((group.limit && Number(match?.[3]) !== plan.limit) || plan.duration > plan.limit) {
       plan.errors.push('선택한 버전의 시간과 묶음 번호를 확인하세요.');

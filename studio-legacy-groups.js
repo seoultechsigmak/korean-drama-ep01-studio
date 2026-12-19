@@ -166,7 +166,7 @@
     const context = before ? first.context : first.context.replace(/^0\.000–1\.000초는 스타트 프레임.*$/m, '0.000초에 첫 컷을 바로 시작한다.');
     const ending = first.ending.replace(/^[\d.]+–[\d.]+초 · 마지막 컷/m, stamp(offset) + '–' + stamp(total) + '초 · 마지막 컷');
     const text = [
-      base.text.split('\n')[0].split('S#')[0] + display + ' · ' + id + '\n' + first.title + '\n'
+      base.text.split('\n')[0].split('S#')[0].replace(/^Happy Wan/, 'Muse Video 2.0') + display + ' · ' + id + '\n' + first.title + '\n'
         + '16:9 · 720p · 오디오 켬 · 총 ' + stamp(total) + '초 · ' + cuts.length + '컷 · 마지막 1초 포함',
       '참조\n' + lines.join('\n'), '장면과 연속성\n' + context, ...body, ending
     ].join('\n\n') + '\n';

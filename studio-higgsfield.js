@@ -17,8 +17,8 @@
   ];
 
   function rulesFor(limit = 45) {
-    return rules.map(line => line.replaceAll('45초', limit + '초')).concat(
-      '같은 씬과 같은 길이 버전에서 직전 실제 영상 하나를 @VIDEO1로 연결한다. 앞 묶음에 첨부했던 이미지와 음성은 모두 같은 태그 번호로 유지하고 새 자료만 이어서 번호를 붙인다. 이전 대사나 동작을 반복하지 않는다.');
+    return rules.map(line => line.replaceAll('Happy Wan', limit === 30 ? 'Muse Video 2.0' : 'Happy Wan').replaceAll('45초', limit + '초')).concat(
+      '같은 씬과 같은 길이 버전에서 직전 실제 영상 하나를 @VIDEO1로 연결한다. 앞 묶음의 이미지는 모두 같은 번호로 유지하고 새 이미지만 뒤에 붙인다. 화면 밖 대사를 포함해 지금 말하는 인물의 음성만 @AUDIO1부터 붙인다. 이전 대사나 동작을 반복하지 않는다.');
   }
 
   function sceneContext(scene, notes) {
@@ -66,7 +66,7 @@
         ...speech].filter(Boolean).join("\n");
     });
     const intro = [
-      skillRequest,
+      skillRequest.replace('Happy Wan',group.limit===30?'Muse Video 2.0':'Happy Wan'),
       "아래 생성 묶음 하나만 다듬어줘. 씬 전체는 연기와 앞뒤 연결을 파악하는 데 참고해줘.",
       project + " · " + episode + "화 · " + group.display_name + " · " + (group.limit || 45) + "초 버전",
       "생성 길이 " + group.generation_seconds + "초" +

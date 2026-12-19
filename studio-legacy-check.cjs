@@ -12,7 +12,7 @@ require('./studio-variants.js');
 const ms = t => Math.round(1000 * t);
 const unique = list => [...new Set(list)];
 const asset = r => r.sha256 || r.url || r.filename;
-const resources = groups => unique(groups.flatMap(g => g.references.filter(r => !r.depends_on_group).map(asset))).sort();
+const resources = groups => unique(groups.flatMap(g => g.references.filter(r => !r.depends_on_group && asset(r)).map(asset))).sort();
 const dialogue = groups => groups.flatMap(g => g.text.split(/\r?\n/).filter(l => /^(“|대사 · |트랑의 화면 밖 현장 음성)/.test(l)));
 
 // Express every shot, sub-cue, gesture and spoken span in scene-relative
@@ -70,7 +70,7 @@ for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_dat
       if (!first) {
         assert.ok(!items.get(g.shot_ids[0]).conti.dialogue.some(l => l.continues), g.id);
         assert.ok(!items.get(groups[i-1].shot_ids.at(-1)).conti.dialogue.some(l => l.continues_after), g.id);
-        for (const r of plans[i-1].refs.filter(r => !r.previous)) {
+        for (const r of plans[i-1].refs.filter(r => r.role === 'image')) {
           assert.ok(plan.refs.some(s => s.tag === r.tag && s.assetKey === r.assetKey), g.id + ' ' + r.tag);
         }
       }
