@@ -375,21 +375,27 @@
 
   // Preserve the spoken turn, then the continuous take. Only split a long
   // take across clips when no turn-safe alternative fits the time limit.
-  function planBatches(shots, maxActionTicks, maxVoices) {
+  function planBatches(shots, maxActionTicks, maxVoices, episodeVoices) {
     const priorities = ['words', 'cuts', 'held', 'groups', 'waste'];
     const best = [];
     best[shots.length] = { cuts: 0, words: 0, held: 0, groups: 0, waste: 0 };
     for (let start = shots.length - 1; start >= 0; start--) {
       let ticks = 0;
-      const voices = new Set();
+      const voices = new Map();
       for (let end = start + 1; end <= shots.length; end++) {
         const shot = shots[end - 1];
         ticks += shot.ticks;
         if (ticks > maxActionTicks) break;
         for (const line of shot.item.conti.dialogue) {
-          for (const speaker of line.speakers) voices.add(speaker);
+          for (const speaker of line.speakers) voices.set(speaker,(voices.get(speaker)||0)+1);
         }
-        if (voices.size > maxVoices && end > start + 1) break;
+        // A guest needs a slot iff at least one of their cues falls outside
+        // this candidate. A longer candidate can therefore need fewer slots.
+        if (voices.size > maxVoices && end > start + 1) {
+          const refs = [...voices].filter(([name,n])=>root.StudioVariants?.regularVoice(name) ||
+            !episodeVoices || episodeVoices.get(name) > n);
+          if (refs.length > maxVoices) continue;
+        }
         const tail = best[end];
         // A one-second hold leaves at least one second of action in a 2s request.
         if (ticks < 10 || !tail) continue;
@@ -560,9 +566,9 @@
     return blocks.filter(Boolean).map(block => block.join('\n')).join('\n\n') + '\n\n' + finish.instructions + '\n';
   }
 
-  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds) {
+  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds, episodeVoices) {
     const groups = [];
-    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10);
+    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10, episodeVoices);
     if (!batches[0]) throw new Error('마지막 1초를 포함해 ' + maxSeconds + '초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     let start = 0;
     while (start < shots.length) {
@@ -660,10 +666,16 @@
       (designed<previs.scenes.length?'자동 배치 초안 '+(previs.scenes.length-designed)+'개 · ':'') +
       '무음 블록 프리비즈 · ‘유지’는 같은 구도에서 연속 재생됩니다.';
     data.prompt_note = '콘티와 같은 배치와 화각입니다. 요청 복사는 외부 힉스필드 스킬에 전달할 문구만 복사합니다.';
+    const episodeVoices = new Map();
+    for (const {shots} of scenePlans) for (const shot of shots) {
+      for (const line of shot.item.conti.dialogue) {
+        for (const name of line.speakers) episodeVoices.set(name,(episodeVoices.get(name)||0)+1);
+      }
+    }
     data.prompt_variants = {};
     for (const limit of limits) {
       data.prompt_variants[limit] = scenePlans.flatMap(plan =>
-        promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit));
+        promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit, episodeVoices));
     }
     data.team_prompt_groups = data.prompt_variants[finish.maxSeconds];
     return { number: episode, title: episodeTitle, data };

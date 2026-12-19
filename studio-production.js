@@ -27,12 +27,14 @@
     for (let i = 0; i < original.length; ++i) hash = Math.imul(hash ^ original.charCodeAt(i), 16777619);
     return 'production-edit:' + g.id + ':' + (hash >>> 0);
   };
-  function edited(g) {
-    if (!g) return g;
+  function savedText(g) {
     const key = revision(g);
     if (!edits.has(key)) {
       try {
         let value = localStorage.getItem(key);
+        if (value === null && g.previousVoiceText) {
+          value = localStorage.getItem(revision({...g,text:g.previousVoiceText}));
+        }
         if (value === null && g.previousTemplate) {
           const old = localStorage.getItem(revision(g.previousTemplate));
           if (old !== null) value = StudioVariants.migrate(g, old, g.previousTemplate);
@@ -44,12 +46,26 @@
         if (value !== null) edits.set(key, value.replace(/16:9 · 1080p (?=· (?:Audio ON|오디오 켬))/, '16:9 · 720p '));
       } catch {}
     }
-    return edits.has(key) ? {...g, ...StudioVariants.voiced(g, edits.get(key)), text_url: ''} : g;
+    return edits.has(key) ? edits.get(key) : g.text;
+  }
+  let resolved = new WeakMap();
+  function edited(g) {
+    const all = g && StudioVariants.siblings(g);
+    if (!all) return g;
+    if (!resolved.has(g)) {
+      const current = StudioVariants.applyVoices(all,savedText);
+      all.forEach((base,i)=>resolved.set(base,current[i]));
+    }
+    return resolved.get(g);
   }
   let session;
   async function post(action, data = {}, file) {
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
-    if (!session) session = (await (await fetch('/api/session', {cache:'no-store'})).json()).token;
+    if (!session) {
+      const info = await (await fetch('/api/session', {cache:'no-store'})).json();
+      if (info.voicePolicy !== 'episode-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
+      session = info.token;
+    }
     const headers = {'X-Studio-Token': session};
     if (file) headers['X-Name'] = encodeURIComponent(file.name);
     else headers['Content-Type'] = 'application/json';
@@ -142,7 +158,13 @@
         '&tab=prompts&limit=' + plans[0].limit + '#review', '_blank');
       if (!popup) return;
       const ready = e => {
-        if (e.source !== popup || e.origin !== local || e.data !== 'studio-ready') return;
+        if (e.source !== popup || e.origin !== local) return;
+        if (e.data === 'studio-ready') {
+          window.removeEventListener('message', ready);
+          body.append(el('p','이전 버전의 제작실입니다. 최신 실행기로 다시 열어 주세요.','prod-warn'));
+          return;
+        }
+        if (e.data !== 'studio-ready-episode-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -255,7 +277,7 @@
             r.attachment = cache.get(f);
           }
         }
-        const q = await post('prepare', {workflow:'delivery-1', reviewed:true, plans, resolution:'720p', aspect_ratio:'16:9'});
+        const q = await post('prepare', {workflow:'delivery-2', reviewed:true, plans, resolution:'720p', aspect_ratio:'16:9'});
         if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
         }
@@ -307,7 +329,7 @@
     }
   }
 
-  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit}) {
+  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, referenceHTML}) {
     if (!['prompts','previs'].includes(tab)) return;
     const panel = document.getElementById(tab + '-panel');
     panel.querySelector('.production-bar')?.remove();
@@ -335,7 +357,7 @@
       choice.setAttribute('aria-pressed',String(limit===seconds));
       options.append(choice);
     }
-    picker.append(options, el('span',StudioAssets.title(limit)+' · 720p　직전 검수본과 이미지는 이어 쓰고, 음성은 실제 화자만 첨부합니다.', 'prod-meta'));
+    picker.append(options, el('span',StudioAssets.title(limit)+' · 720p　직전 검수본과 이미지를 이어 씁니다. 주요 인물과 두 묶음 이상에서 말하는 단역만 음성을 참조합니다.', 'prod-meta'));
     panel.prepend(picker);
     if (tab === 'previs') {
       const n = new Set(included.map(g => g.scene_id)).size;
@@ -354,6 +376,15 @@
       return;
     }
     const rows = [];
+    function refreshVoices() {
+      for (const {g,card} of rows) {
+        const active = edited(g);
+        const area = card.querySelector('textarea.prompt-text');
+        if (area.value !== active.text) area.value = active.text;
+        const refs = card.querySelector('.reference-grid');
+        if (refs && referenceHTML) refs.outerHTML = referenceHTML(active);
+      }
+    }
     const selected = () => rows.filter(r => r.pick.checked).map(r => r.g);
     const go = button('선택한 영상 검토', () => {
       const chosen = selected();
@@ -385,7 +416,7 @@
       pick.onchange = update;
       const selector = el('label', undefined, 'prod-agree');
       selector.append(pick, pick.disabled ? '구도 확인 필요' : '생성 선택');
-      rows.push({g,pick});
+      rows.push({g,pick,card});
       const area = card.querySelector('textarea.prompt-text');
       const info = el('small');
       const details = area.closest('details');
@@ -393,14 +424,16 @@
         if (confirm('이 묶음의 수정 내용을 지우고 원문으로 되돌릴까요?')) {
           area.value = g.text;
           save();
+          refreshVoices();
         }
       });
       function save() {
+        resolved = new WeakMap();
         const changed = area.value !== g.text;
         if (changed) edits.set(key, area.value); else edits.delete(key);
         reset.hidden = !changed;
         try {
-          if (changed || (g.previousTemplate && localStorage.getItem(revision(g.previousTemplate))!==null) || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)) {
+          if (changed || g.previousVoiceText || (g.previousTemplate && localStorage.getItem(revision(g.previousTemplate))!==null) || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)) {
             localStorage.setItem(key, area.value);
           } else localStorage.removeItem(key);
           info.textContent = changed ? '수정본 저장됨' : '제작실 원문';
@@ -410,6 +443,7 @@
       info.textContent = reset.hidden ? '제작실 원문' : '수정본 저장됨';
       area.readOnly = false;
       area.oninput = save;
+      area.onchange = refreshVoices;
       card.querySelector('.prompt-actions').prepend(selector, button('프롬프트 수정', () => {
         details.open = true; area.focus(); area.scrollIntoView({block:'center'});
       }));
@@ -456,7 +490,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready', pages);
+      window.opener.postMessage('studio-ready-episode-v1', pages);
     }
   }
   globalThis.StudioProduction = {render, edited, init};

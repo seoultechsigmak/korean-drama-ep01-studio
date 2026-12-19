@@ -18,7 +18,7 @@
 
   function rulesFor(limit = 45) {
     return rules.map(line => line.replaceAll('Happy Wan', limit === 30 ? 'Muse Video 2.0' : 'Happy Wan').replaceAll('45초', limit + '초')).concat(
-      '같은 씬과 같은 길이 버전에서 직전 실제 영상 하나를 @VIDEO1로 연결한다. 앞 묶음의 이미지는 모두 같은 번호로 유지하고 새 이미지만 뒤에 붙인다. 화면 밖 대사를 포함해 지금 말하는 인물의 음성만 @AUDIO1부터 붙인다. 이전 대사나 동작을 반복하지 않는다.');
+      '같은 씬과 같은 길이 버전에서 직전 실제 영상 하나를 @VIDEO1로 연결한다. 앞 묶음의 이미지는 모두 같은 번호로 유지하고 새 이미지만 뒤에 붙인다. 화면 밖·동시 발화를 포함해 지금 말하는 주요 인물과 이 회차의 같은 버전에서 두 묶음 이상 말하는 단역만 @AUDIO1부터 붙인다. 한 묶음에서만 말하는 단역의 대사는 그대로 두고 모델 기본 음성으로 발화한다. 이전 대사나 동작을 반복하지 않는다.');
   }
 
   function sceneContext(scene, notes) {

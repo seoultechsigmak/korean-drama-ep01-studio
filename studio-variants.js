@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   const cache = new WeakMap();
+  const siblings = new WeakMap();
+  const regulars = new Set(['김 선생님','나디아','루카스','미오','시우','아델','장홍','정 선생님','준영','트랑 엄마','트랑','엄마']);
+  const regularVoice = name => regulars.has(name);
   const isAsset = r => /^@(IMAGE|AUDIO)\d+$/.test(r.tag);
   const isVoice = r => r.tag?.startsWith('@AUDIO') || ['audio','음성'].includes(r.kind);
   const refKey = r => {
@@ -137,7 +140,7 @@
   function cue(line) {
     const name = line.match(/^Spoken once by (.+?)(?:,\s*off screen)?[:：]/i)?.[1] ||
       line.match(/^대사\s*·\s*(.+?)\s*\(화면/)?.[1] ||
-      line.match(/^(?:발화\s+\S+\s+)?\[[\d.]+\s*[-–—~]\s*[\d.]+초\]\s*(?:—\s*)?(.+?)\s*\(@AUDIO/i)?.[1];
+      line.match(/^(?:발화\s+\S+\s+)?\[[\d.]+\s*[-–—~]\s*[\d.]+초\]\s*(?:—\s*)?(.+?)\s*\((?:@AUDIO|기본 음성)/i)?.[1];
     return name ? name.split(/\s*[&＆/]\s*/).map(n => n.trim()).filter(Boolean) : [];
   }
 
@@ -150,8 +153,15 @@
     for (const r of [...(root.StudioReferenceLibrary || []), ...(group.previousTemplate?.references || []), ...source.references]) {
       if (isVoice(r)) catalog.set(classify(r).character, r);
     }
+    // The first episode uses 엄마 for the registered role 트랑 엄마.
+    if (!catalog.get('엄마')?.url && catalog.get('트랑 엄마')?.url) {
+      catalog.set('엄마',{...catalog.get('트랑 엄마'),label:'엄마 음색 참조'});
+    }
     const voiceLines = [];
-    const voices = speakers.map((character, index) => {
+    const speakerGroups = Object.fromEntries(speakers.map(n=>[n,group.voiceCounts?.get(n) || 1]));
+    const nativeSpeakers = group.voiceCounts ? speakers.filter(n=>!regularVoice(n) && speakerGroups[n]===1) : [];
+    const referenceNames = speakers.filter(n=>!nativeSpeakers.includes(n));
+    const voices = referenceNames.map((character, index) => {
       const tag = '@AUDIO' + (index + 1);
       const base = catalog.get(character) || {kind:'audio',url:'',filename:'',status:'pending_reference'};
       const label = base.label || character + ' 음색 참조';
@@ -168,9 +178,10 @@
       const names = cue(line.trim());
       // The two earlier CUT templates identify the voice explicitly in each
       // timed cue. Joint speakers keep separate slots in their original order.
-      if (!names.length || !line.includes('(@AUDIO')) return line;
-      return line.replace(/@AUDIO\d+(?:\s*\+\s*@AUDIO\d+)*/i,
-        names.map(name=>'@AUDIO'+(speakers.indexOf(name)+1)).join(' + '));
+      if (!names.length) return line;
+      return line.replace(/\((?:@AUDIO\d+|기본 음성)(?:\s*\+\s*(?:@AUDIO\d+|기본 음성))*(?=[,)])/i,
+        '(' + names.map(name=>nativeSpeakers.includes(name) ? '기본 음성' :
+          '@AUDIO'+(referenceNames.indexOf(name)+1)).join(' + '));
     });
     let start = output.findIndex(line=>/^(?:참조|ACTIVE REFERENCES)\s*$/.test(line));
     if (voiceLines.length) {
@@ -181,7 +192,22 @@
       while (/^@(IMAGE|VIDEO)\d+\s*=/.test(output[start+1])) start++;
       output.splice(start+1,0,...voiceLines);
     }
-    return {text:output.join('\n'), speakers, references:images.concat(voices)};
+    return {text:output.join('\n'), speakers, nativeSpeakers, speakerGroups, references:images.concat(voices)};
+  }
+
+  // Count distinct generation jobs across the entire episode and just this
+  // length, before narrowing the list to a scene or a partial submission.
+  function applyVoices(groups, read = g=>g.text) {
+    const texts = groups.map(read);
+    const voiceCounts = new Map();
+    for (const text of texts) {
+      const names = new Set(text.split(/\r?\n/).flatMap(line=>cue(line.trim())));
+      for (const n of names) voiceCounts.set(n,(voiceCounts.get(n)||0)+1);
+    }
+    return groups.map((g,i)=>{
+      const row = {...g,voiceCounts};
+      return {...row,...voiced(row,texts[i])};
+    });
   }
 
   function upgrade(group, text, old) {
@@ -224,7 +250,7 @@
       }
     }
     const images = new Map();
-    return templates.map(t=>{
+    const templatesWithVoices = templates.map(t=>{
       if (!t.previousId) images.clear();
       const references = t.references.filter(r=>r.depends_on_group);
       const pending = [...props.get(t.scene_id)];
@@ -247,6 +273,13 @@
       const g = {...t, previousTemplate:t, references, model:model(limit)};
       return {...g,...upgrade(g,t.text,t)};
     });
+    const result = applyVoices(templatesWithVoices);
+    result.forEach((g,i)=>{
+      const old = templatesWithVoices[i].text;
+      if (old !== g.text) g.previousVoiceText = old;
+      siblings.set(g,result);
+    });
+    return result;
   }
 
   function groups(data, episode, limit) {
@@ -265,6 +298,7 @@
   // Include supplemental files added in the editor, even when only the next
   // generation is selected. Reserve the old slots before allocating new ones.
   function plans(data, episode, all, chosen, edited) {
+    all = applyVoices(all,g=>edited(g).text);
     const selected = new Set(chosen.map(g => g.id));
     const scenes = new Set(chosen.map(g => g.scene_id));
     const result = [];
@@ -276,7 +310,7 @@
         pool = {IMAGE:new Map()};
       }
       pool.AUDIO = new Map();
-      const p = root.StudioShotPlan.build({team_prompt_groups:all}, episode, g, edited(g).text);
+      const p = root.StudioShotPlan.build({team_prompt_groups:all}, episode, g, g.text);
       const aliases = new Map(), active = new Set();
       for (const r of p.refs.filter(isAsset)) {
         const type = r.tag.startsWith('@AUDIO') ? 'AUDIO' : 'IMAGE';
@@ -308,5 +342,6 @@
     return result;
   }
 
-  root.StudioVariants = {groups, plans, carry, refKey, migrate, voiced, classify, model};
+  root.StudioVariants = {groups, plans, carry, refKey, migrate, voiced, classify, model,
+    regularVoice, applyVoices, siblings:g=>siblings.get(g)};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -105,11 +105,16 @@ const incoming = draft({number:'5-1', title:'새 대본', paragraphs:[
 ].map(text=>({text}))});
 const allIds = new Set();
 const stats = {};
+const regulars = new Set([...Object.keys(assets.voices),'엄마']);
 for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
   let words;
   for (const limit of [45,30]) {
     const groups = StudioVariants.groups(data,episode,limit);
     const jobs = StudioVariants.plans(data,episode,groups,groups,g=>g);
+    const counts = new Map();
+    for (const g of groups) {
+      for (const name of new Set(g.speakers)) counts.set(name,(counts.get(name)||0)+1);
+    }
     assert.deepEqual([...new Set(groups.flatMap(g => g.shot_ids))],data.team_prompt_groups.flatMap(g => g.shot_ids));
     const narration = jobs.flatMap(p=>p.prompt.match(/Spoken once by [^\n]*/g) || []);
     if (words) assert.deepEqual(narration,words,episode);
@@ -144,7 +149,17 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
       const audio = p.refs.filter(r=>r.role==='audio');
       assert.ok(images.length<=(limit===30?20:50));
       assert.ok(audio.length<=(limit===30?5:10));
-      assert.deepEqual(audio.map(r=>r.character),p.speakers);
+      const expectedCounts = Object.fromEntries(p.speakers.map(name=>[name,counts.get(name)]));
+      const native = p.speakers.filter(name=>!regulars.has(name) && counts.get(name)===1);
+      const voiced = p.speakers.filter(name=>!native.includes(name));
+      assert.deepEqual(p.speakers,groups[i].speakers,p.id);
+      for (const plan of [groups[i],p]) {
+        assert.deepEqual(plan.nativeSpeakers,native,p.id);
+        assert.deepEqual(plan.speakerGroups,expectedCounts,p.id);
+      }
+      assert.deepEqual(audio.map(r=>r.character),voiced,p.id);
+      assert.deepEqual(groups[i].references.filter(r=>r.category==='voice').map(r=>r.character),voiced,p.id);
+      assert.deepEqual([...new Set(p.prompt.match(/@AUDIO\d+/g)||[])].sort(),audio.map(r=>r.tag).sort(),p.id);
       assert.ok(audio.every((r,i)=>r.tag==='@AUDIO'+(i+1) && r.category==='voice' && r.character && r.assetKey));
       assert.ok(images.every(r=>r.category && (r.category!=='character'||r.character) && r.assetKey));
       assert.deepEqual([...p.prompt.matchAll(/^(@IMAGE\d+) = /gm)].map(m=>m[1]),images.map(r=>r.tag));
@@ -163,6 +178,64 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
 }
 assert.deepEqual(stats[45],{groups:56, shots:467, linked:25});
 assert.deepEqual(stats[30],{groups:86, shots:469, linked:55});
+for (const limit of [30,45]) {
+  const timed = StudioVariants.groups(episodes['1-1'],'1-1',limit);
+  const [mixed] = StudioVariants.plans(episodes['1-1'],'1-1',timed,[timed[0]],g=>g===timed[0]
+    ? {...g,text:g.text.replace('김 선생님 (@AUDIO1)','행인&김 선생님 (@AUDIO5 + @AUDIO1)')} : g);
+  assert.deepEqual(mixed.errors,[]);
+  assert.deepEqual(mixed.nativeSpeakers,['행인']);
+  assert.ok(mixed.prompt.includes('행인&김 선생님 (기본 음성 + @AUDIO1)'));
+  const [restored] = StudioVariants.plans(episodes['1-1'],'1-1',timed,[timed[0]],g=>g===timed[0]
+    ? {...g,text:mixed.prompt} : g===timed[1] ? {...g,text:g.text+'\n대사 · 행인 (화면 밖) “네!”'} : g);
+  assert.deepEqual(restored.errors,[]);
+  assert.deepEqual(restored.nativeSpeakers,[]);
+  assert.ok(restored.prompt.includes('행인&김 선생님 (@AUDIO1 + @AUDIO2)'));
+
+  const cafe = StudioVariants.groups(episodes['2-1'],'2-1',limit);
+  const worker = cafe.find(g=>g.speakers.includes('직원'));
+  assert.deepEqual(worker.nativeSpeakers,['직원']);
+  assert.equal(worker.speakerGroups['직원'],1);
+  assert.deepEqual(worker.text.match(/^Spoken once by 직원: .*/gm),
+    ['Spoken once by 직원: “카페라떼예요.”','Spoken once by 직원: “Black tea예요!”']);
+  assert.match(worker.text,/@IMAGE\d+ = 직원/);
+  assert.doesNotMatch(worker.text,/@AUDIO\d+ = 직원/);
+  assert.match(worker.text,/@AUDIO2 = 나디아/);
+  assert.match(worker.text,/@AUDIO3 = 트랑/);
+  assert.match(worker.previousVoiceText,/@AUDIO2 = 직원/);
+  const [saved] = StudioVariants.plans(episodes['2-1'],'2-1',cafe,[worker],g=>g===worker
+    ? {...g,text:g.previousVoiceText+'\n추가 지시'} : g);
+  assert.deepEqual(saved.errors,[]);
+  assert.equal(saved.prompt,worker.text+'\n추가 지시');
+  const otherScene = cafe.find(g=>g.scene_id!==worker.scene_id);
+  const [promoted] = StudioVariants.plans(episodes['2-1'],'2-1',cafe,[worker],g=>g===otherScene
+    ? {...g,text:g.text+'\nSpoken once by 직원, off screen: “다음 손님이요.”'} : g);
+  assert.deepEqual(promoted.errors,[]);
+  assert.equal(promoted.speakerGroups['직원'],2);
+  assert.deepEqual(promoted.nativeSpeakers,[]);
+  assert.match(promoted.prompt,/@AUDIO2 = 직원/);
+  assert.match(promoted.prompt,/@AUDIO3 = 나디아/);
+  assert.deepEqual(worker.nativeSpeakers,['직원']);
+
+  const shop = StudioVariants.groups(episodes['2-2'],'2-2',limit);
+  const clerk = shop.filter(g=>g.speakers.includes('점원'));
+  assert.equal(clerk.length,2);
+  for (const selected of clerk) {
+    const [single] = StudioVariants.plans(episodes['2-2'],'2-2',shop,[selected],g=>g);
+    assert.equal(single.speakerGroups['점원'],2);
+    assert.ok(single.refs.some(r=>r.role==='audio' && r.character==='점원'));
+  }
+  const [demoted] = StudioVariants.plans(episodes['2-2'],'2-2',shop,[clerk[0]],g=>g===clerk[1]
+    ? {...g,text:g.text.replace(/^Spoken once by 점원: .*$/gm,'')} : g);
+  assert.deepEqual(demoted.errors,[]);
+  assert.deepEqual(demoted.nativeSpeakers,['점원']);
+  assert.doesNotMatch(demoted.prompt,/@AUDIO\d+ = 점원/);
+  assert.equal(demoted.prompt.match(/^Spoken once by 점원: .*/gm).length,2);
+
+  const school = StudioVariants.groups(episodes['2-3'],'2-3',limit);
+  assert.deepEqual(school.flatMap(g=>g.nativeSpeakers),['학생들','화면 밖']);
+  assert.ok(school.some(g=>g.text.includes('대사 · 학생들 (화면 안) “우와~~”')));
+  assert.ok(school.some(g=>g.text.includes('대사 · 화면 밖 (화면 밖) “조심해요!”')));
+}
 const source = StudioVariants.groups(ep,'2-2',45);
 const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE9 = 펜\n@AUDIO5 = 보조 음색'}:g;
 const [later] = StudioVariants.plans(ep,'2-2',source,[source[1]],priorEdit);
@@ -194,22 +267,65 @@ const testScript = draft({number:'5-2',title:'음성 선택',paragraphs:[
   '트랑&루카스\t반가워요!', '시우(화면 밖)\t네, 저도요.',
   'S#2. 안뜰 / 낮', '트랑이 걸어간다.'
 ].map(text=>({text}))});
-const voiceGroups = StudioVariants.groups(testScript,'5-2',30);
-assert.deepEqual(voiceGroups[0].speakers,['트랑','루카스','시우']);
-assert.deepEqual(voiceGroups.at(-1).speakers,[]);
-assert.ok(voiceGroups[0].references.some(r=>r.category==='location' && !r.url && r.tag.startsWith('@IMAGE')));
-assert.doesNotMatch(voiceGroups.at(-1).text,/@AUDIO/);
+for (const limit of [30,45]) {
+  const voiceGroups = StudioVariants.groups(testScript,'5-2',limit);
+  assert.deepEqual(voiceGroups[0].speakers,['트랑','루카스','시우']);
+  assert.deepEqual(voiceGroups.at(-1).speakers,[]);
+  assert.ok(voiceGroups[0].references.some(r=>r.category==='location' && !r.url && r.tag.startsWith('@IMAGE')));
+  assert.doesNotMatch(voiceGroups.at(-1).text,/@AUDIO/);
+  const cue = 'Spoken once by 엄마&행인, off screen: “안녕하세요.”';
+  const [joint] = StudioVariants.plans(testScript,'5-2',voiceGroups,[voiceGroups[0]],g=>g===voiceGroups[0]
+    ? {...g,text:g.text+'\n'+cue+'\n@AUDIO9 = 행인 음색 참조'} : g);
+  assert.deepEqual(joint.errors,[]);
+  assert.deepEqual(joint.speakers,['트랑','루카스','시우','엄마','행인']);
+  assert.deepEqual(joint.nativeSpeakers,['행인']);
+  assert.ok(joint.prompt.includes(cue));
+  assert.equal(joint.refs.find(r=>r.role==='audio'&&r.character==='엄마').url,
+    StudioReferenceLibrary.find(r=>r.kind==='audio'&&r.character==='트랑 엄마').url);
+  assert.deepEqual(joint.refs.filter(r=>r.role==='audio').map(r=>r.character),['트랑','루카스','시우','엄마']);
+  assert.doesNotMatch(joint.prompt,/@AUDIO9|@AUDIO\d+ = 행인/);
+}
 const crowded = draft({number:'5-3',title:'대화',paragraphs:['S#1. 합창실 / 낮',
-  ...['트랑','아델','나디아','장홍','교장선생님','루카스','미오','부장'].map(n=>n+'\t네!')].map(text=>({text}))});
+  ...['트랑','아델','나디아','장홍','시우','루카스','미오','준영'].map(n=>n+'\t네!')].map(text=>({text}))});
 const short = StudioVariants.groups(crowded,'5-3',30);
 assert.ok(short.length>1 && short.every(g=>g.speakers.length<=5));
 assert.equal(StudioVariants.groups(crowded,'5-3',45)[0].speakers.length,8);
-const [over] = StudioVariants.plans(crowded,'5-3',short,[short[0]],g=>({...g,
-  text:g.text+'\nSpoken once by 선배&후배&코치: “네.”'}));
+const [over] = StudioVariants.plans(crowded,'5-3',short,[short[0]],g=>g===short[0]
+  ? {...g,text:g.text+'\nSpoken once by 김 선생님&정 선생님&트랑 엄마: “네.”'} : g);
 assert.ok(over.errors.some(e=>e.includes('음성 5개')));
+// The same two lines straddle two 30s jobs, but fit in one 45s job.
+const guide = draft({number:'5-4',title:'반복 단역',paragraphs:[
+  'S#1. 안내소 / 낮','- 등장인물: 안내원 / 트랑','안내원\t어서 오세요.',
+  ...Array(8).fill('트랑\t오늘 학교에서 수업이 있어요.'),'안내원\t조심히 가세요.'
+].map(text=>({text}))});
+const guests = ['안내원','경비원','손님','점원','교장선생님','행인'];
+const oneOffs = draft({number:'5-5',title:'단역 모임',paragraphs:[
+  'S#1. 학교 / 낮', ...guests.map(name=>name+'\t네!')
+].map(text=>({text}))});
+for (const limit of [30,45]) {
+  const groups = StudioVariants.groups(guide,'5-4',limit);
+  const jobs = StudioVariants.plans(guide,'5-4',groups,groups,g=>g);
+  assert.equal(jobs.length,limit===30?2:1);
+  for (const job of jobs) {
+    assert.deepEqual(job.errors,[]);
+    assert.equal(job.speakerGroups['안내원'],jobs.length);
+    assert.deepEqual(job.nativeSpeakers,limit===30?[]:['안내원']);
+    assert.equal(job.refs.some(r=>r.role==='audio' && r.character==='안내원'),limit===30);
+    assert.ok(job.refs.some(r=>r.role==='audio' && r.character==='트랑'));
+  }
+  const everyone = StudioVariants.groups(oneOffs,'5-5',limit);
+  assert.equal(everyone.length,1,'Six one-off speakers need no voice slots');
+  const [together] = StudioVariants.plans(oneOffs,'5-5',everyone,everyone,g=>g);
+  assert.deepEqual(together.errors,[]);
+  assert.deepEqual(together.speakers,guests);
+  assert.deepEqual(together.nativeSpeakers,guests);
+  assert.equal(together.prompt.match(/“네!”/g).length,6);
+  assert.doesNotMatch(together.prompt,/@AUDIO/);
+  assert.ok(together.refs.every(r=>r.role!=='audio'));
+}
 const [noSpeech] = StudioVariants.plans(episodes['2-1'],'2-1',cafe,[fourth],g=>({...g,
   text:g.text.replace(/^Spoken once by .*$/gm,'')}));
 assert.deepEqual(noSpeech.speakers,[]);
 assert.ok(noSpeech.refs.every(r=>r.role!=='audio'));
 assert.doesNotMatch(noSpeech.prompt,/@AUDIO/);
-console.log('Two limits, models, active speakers, image continuity, manual slots, imported episode and legacy edits passed.',stats);
+console.log('Two limits, models, voice continuity, one-off dialogue, image continuity, manual slots, imported episode and legacy edits passed.',stats);

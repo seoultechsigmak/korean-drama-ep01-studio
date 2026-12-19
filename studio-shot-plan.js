@@ -124,7 +124,7 @@
         const role = !group.limit && r?.kind === '스타트 프레임' ? 'start_image' : type.toLowerCase();
         const label = r?.label || r?.filename || custom.get(tag) || tag;
         const details = group.limit ? root.StudioVariants.classify(r || {tag,label}) : {};
-        if (group.limit && type === 'AUDIO' && !plan.speakers.includes(details.character)) {
+        if (group.limit && type === 'AUDIO' && (!plan.speakers.includes(details.character) || plan.nativeSpeakers.includes(details.character))) {
           plan.errors.push(tag + '에 해당하는 발화자를 확인하세요.');
         }
         plan.refs.push({ tag, role, url: r?.url || '', label, previous, ...details,
@@ -148,6 +148,8 @@
     if (group.limit) {
       const active = root.StudioVariants.voiced(group,plan.prompt);
       plan.speakers = active.speakers;
+      plan.nativeSpeakers = active.nativeSpeakers;
+      plan.speakerGroups = active.speakerGroups;
       plan.sceneTitle = group.scene_title;
       plan.model = root.StudioVariants.model(group.limit);
       if (!plan.prompt.trim()) plan.errors.push('프롬프트가 비어 있습니다.');

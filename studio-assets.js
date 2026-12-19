@@ -37,10 +37,12 @@
     const rows = [...entries.values()];
     const needVoice = rows.some(({r})=>r.role==='audio' && !r.url);
     assets.append(el('h3','01　에셋 준비'),el('p','기존 인물 사진으로 회차 의상을 만들고, 빠진 장소와 소품을 채웁니다. 직접 첨부한 파일은 그대로 사용합니다.','prod-meta'));
+    const native = [...new Set(plans.flatMap(p=>p.nativeSpeakers||[]))];
+    if (native.length) assets.append(el('p','모델 기본 음성 · '+native.join(', ')+' — 한 묶음에서만 말해 별도 음성 파일이나 목소리 선택이 필요 없습니다.','prod-meta'));
     const picks=[];
     let list;
     if (needVoice) {
-      const note=el('p','음성이 없는 인물은 목소리를 선택하거나 파일을 첨부하세요.','prod-warn');
+      const note=el('p','음성 참조가 필요한 인물의 목소리를 선택하거나 파일을 첨부하세요.','prod-warn');
       list=button('힉스필드 목소리 불러오기',async()=>{
         list.disabled=true;
         try{
@@ -131,7 +133,7 @@
       }
       assets.append(details);
     }
-    box.append(assets,el('h3','02　씬별 영상'),el('p','같은 씬의 직전 검수본과 누적 이미지, 이 묶음의 대사 화자만 연결합니다.','prod-meta'));
+    box.append(assets,el('h3','02　씬별 영상'),el('p','같은 씬의 직전 검수본과 누적 이미지, 이번 묶음에서 말하는 주요 인물과 반복 단역의 음성만 연결합니다.','prod-meta'));
     return {
       lock(locked) { for (const input of assets.querySelectorAll('input,textarea,select,button')) {
         if (locked) {input.dataset.before=String(input.disabled);input.disabled=true;}
