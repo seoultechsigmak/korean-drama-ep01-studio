@@ -448,6 +448,21 @@
         details.open = true; area.focus(); area.scrollIntoView({block:'center'});
       }));
       details.append(info, reset);
+      // A different camera plan changes the revision key. Keep older handwritten
+      // notes accessible without silently restoring old staging over the new one.
+      try {
+        const prefix='production-edit:'+g.id+':';
+        const originals=new Set([g.text,area.value,g.previousVoiceText,g.previousTemplate?.text, g.sourceGroup?.text]);
+        for (const id of Object.keys(localStorage)) {
+          if (id===key || !id.startsWith(prefix)) continue;
+          const text=localStorage.getItem(id);
+          if (!text || originals.has(text)) continue;
+          originals.add(text);
+          const archive=el('details');
+          archive.append(el('summary','이전 구도의 저장본 보기'),el('pre',text));
+          details.append(archive);
+        }
+      } catch {}
     }
     actions.append(button('프리비즈 확인', () => {
       document.getElementById('search').value = '';
@@ -493,5 +508,7 @@
       window.opener.postMessage('studio-ready-episode-v1', pages);
     }
   }
-  globalThis.StudioProduction = {render, edited, init};
+  globalThis.StudioProduction = {render, edited, init,
+    locationPhoto: onPC ? name => post('location', {name}) : null
+  };
 })();

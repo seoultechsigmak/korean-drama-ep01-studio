@@ -178,7 +178,8 @@ globalThis.StudioReferenceLibrary = [
     "label": "도서관 1",
     "kind": "image",
     "role": "location",
-    "episodes": []
+    "sceneTitles": ["과기대 도서관 열람실 / 낮"],
+    "episodes": ["2-1"]
   },
   {
     "url": "media/references/library/library-02.jpeg",
@@ -205,11 +206,7 @@ globalThis.StudioReferenceLibrary = [
     "kind": "image",
     "role": "location",
     "episodes": [
-      "1-2",
-      "2-2"
-    ],
-    "sceneTitles": [
-      "붕어방 근처 잔디밭 / 낮"
+      "1-2"
     ]
   },
   {
@@ -221,6 +218,7 @@ globalThis.StudioReferenceLibrary = [
     "episodes": [
       "1-2",
       "2-1",
+      "2-2",
       "2-3"
     ],
     "aliases": [
@@ -229,7 +227,8 @@ globalThis.StudioReferenceLibrary = [
       "생활관 방 · 밤 브이로그 장소 레퍼런스 시트"
     ],
     "sceneTitles": [
-      "과기대 생활관(트랑&나디아의 방) / 낮"
+      "과기대 생활관(트랑&나디아의 방) / 낮",
+      "에필로그: 유튜브 채널 <Trang's Seoul Soul> / 밤"
     ]
   },
   {

@@ -18,12 +18,32 @@
     }
   }
 
+  // Use the same physical stage on return visits. Only the dressing changes.
+  // In particular, don't turn the dorm into a single bed on the opposite wall
+  // or move the classroom board to the long side of the table for a new angle.
+  function dressSet(spec) {
+    const source = spec.stage.sharedSet;
+    if (!source) return spec.props;
+    if (!globalThis.StudioScores?.[source] && typeof module === "object" && module.exports) {
+      require("./studio-score-21.js");
+      if (source === "2-2") require("./studio-score-22.js");
+    }
+    const fixtures = source === "2-1" ? globalThis.StudioSetParts?.dorm : globalThis.StudioScores?.[source]?.[0]?.set;
+    if (!fixtures) throw new Error(source + "화의 공통 장소 배치를 불러오지 못했습니다.");
+    const result = {};
+    for (const [kind, x, y, z=0, facing=0, width, depth, height, extra] of fixtures) {
+      const key = result[kind] ? kind + "-" + Object.keys(result).length : kind;
+      result[key] = { type:"fixture", label:kind, kind, x, y, z, facing, width, depth, height, ...extra, ...spec.props[key] };
+    }
+    return { ...spec.props, ...result };
+  }
+
   function sceneCuts(spec, byNumber, covered) {
     const actors = new Map(Object.entries(spec.actors).map(([name, mark], index) => [name, {
       pose: "standing", facing: 0, visible: true, ...mark,
       id: spec.id + "-actor-" + (index + 1), name, color: actorColors[name] || mark.color,
     }]));
-    const props = new Map(Object.entries(spec.props).map(([key, mark]) => [key, {
+    const props = new Map(Object.entries(dressSet(spec)).map(([key, mark]) => [key, {
       visible: true, z: 0, ...mark, id: spec.id + "-" + key,
     }]));
     const cuts = [];
@@ -49,7 +69,7 @@
         const before = { ...mark };
         const next = stage.props?.[key] || {};
         applyState(mark, next, ["startDelay", "endAt", "releaseAt", "fall", "arcHeight", "stateAt"]);
-        return { ...mark, fromX: before.x, fromY: before.y, fromZ: before.z, fromVisible: before.visible,
+        return { ...mark, fromX: before.x, fromY: before.y, fromZ: before.z, fromFacing: before.facing, fromVisible: before.visible,
           fromScreen: before.screen, fromHand: before.hand, fromState: before.state,
           holderId: actors.get(mark.holder)?.id, fromHolderId: actors.get(before.holder)?.id,
           arcHeight: next.arcHeight, startDelay: next.startDelay ?? (next.fall ? 0.33 : undefined),
@@ -65,11 +85,11 @@
       const resolvedCamera = {
         targetX: targetProp?.x ?? midpoint("x", spec.stage.width / 2),
         targetY: targetProp?.y ?? midpoint("y", spec.stage.depth / 2),
-        yaw: 180, pitch: 16, zoom: 1, ...camera,
+        ...camera,
         subjectIds: targetProp ? [targetProp.id] : subjects.map(actor => actor.id),
       };
       cuts.push({ id: shot.id, sceneId: spec.id, number: shot.number, start: shot.start, end: shot.end, duration: shot.duration,
-        cast, props: placed, camera: resolvedCamera, dialogue: lines, cue: shot.conti.content,
+        cast, props: placed, camera: resolvedCamera, dialogue: lines, cue: shot.conti.content, action: shot.conti.content,
         blackout: Boolean(stage.blackout), blackoutAt: stage.blackoutAt });
     }
     return cuts;
@@ -84,7 +104,7 @@
     for (const spec of staging) {
       const scene = episode.script.scenes.find(item => item.id === spec.id);
       if (!scene) throw new Error("프리비즈 씬에 해당하는 3화 원문을 찾지 못했습니다.");
-      const stage = spec.stage.time === "night" ? { ...spec.stage, setting: "room-night" } : spec.stage;
+      const stage = { ...spec.stage, directed:true, setting:spec.stage.time === "night" ? "room-night" : spec.stage.setting };
       scenes.push({ id: spec.id, title: scene.title, stage });
       cuts.push(...sceneCuts(spec, byNumber, covered));
     }
@@ -93,6 +113,8 @@
     }
     return { scenes, cuts };
   }
+  // The selfie lens is the viewer in shots 58–61. Keep its desk mark
+  // through the switch to the stop-button insert, without filming the lens itself.
   const staging = [
   {
     "id": "S301",
@@ -100,96 +122,36 @@
       "width": 10,
       "depth": 6,
       "setting": "room",
-      "time": "morning"
+      "time": "morning",
+      "sharedSet": "2-1"
     },
     "actors": {
       "나디아": {
-        "x": 4.61,
-        "y": 3.82,
-        "facing": -31,
+        "x": 4.12,
+        "y": 3.19,
+        "facing": -80,
         "pose": "standing",
         "color": "#81a99a"
       },
       "트랑": {
-        "x": 8.51,
-        "y": 4.1,
-        "facing": -94,
+        "x": 5.42,
+        "y": 5.31,
+        "facing": -125,
         "pose": "standing",
         "color": "#799cca"
       }
     },
     "props": {
-      "desk": {
-        "label": "창가 책상",
-        "kind": "desk",
-        "type": "fixture",
-        "x": 3.44,
-        "y": 4.35,
-        "z": 0,
-        "width": 2.5,
-        "depth": 0.89,
-        "height": 0.75,
-        "size": 1.9,
-        "color": "#b59b80"
-      },
-      "window": {
-        "label": "창",
-        "kind": "window",
-        "type": "fixture",
-        "x": 3.14,
-        "y": 5.86,
-        "z": 0.94,
-        "width": 2.26,
-        "depth": 0.1,
-        "height": 1.32,
-        "size": 1.5
-      },
-      "door": {
-        "label": "출입문",
-        "kind": "door",
-        "type": "fixture",
-        "x": 9.22,
-        "y": 5.81,
-        "z": 0,
-        "width": 1.27,
-        "depth": 0.13,
-        "height": 2.11,
-        "size": 1.25
-      },
-      "bed": {
-        "label": "침대",
-        "kind": "bed",
-        "type": "fixture",
-        "x": 1.23,
-        "y": 4.4,
-        "z": 0,
-        "width": 1.35,
-        "depth": 2.35,
-        "height": 0.54,
-        "size": 1.6
-      },
-      "chair": {
-        "label": "책상 의자",
-        "kind": "chair",
-        "type": "fixture",
-        "x": 4.17,
-        "y": 5.04,
-        "z": 0,
-        "width": 0.57,
-        "depth": 0.55,
-        "height": 0.47,
-        "size": 0.56
-      },
       "familyFrame": {
         "label": "트랑 가족사진 액자",
         "kind": "frame",
         "type": "handheld",
-        "x": 4.2,
-        "y": 4.13,
-        "z": 0.75,
-        "width": 0.61,
-        "depth": 0.08,
-        "height": 0.48,
+        "x": 3.53,
+        "y": 3.73,
+        "z": 0.87,
+        "width": 0.4,
+        "depth": 0.065,
+        "height": 0.31,
         "size": 0.52,
         "photoKey": "trang-family",
         "photoPeople": [
@@ -198,43 +160,49 @@
           "트랑",
           "언니",
           "남동생"
-        ]
+        ],
+        "facing": 90
       },
       "bag": {
         "label": "나디아 가방",
         "kind": "bag",
         "type": "handheld",
-        "x": 4.33,
-        "y": 3.94,
-        "z": 0.75,
-        "width": 0.48,
-        "depth": 0.29,
+        "x": 3.34,
+        "y": 2.91,
+        "z": 0.87,
+        "width": 0.39,
+        "depth": 0.21,
         "height": 0.39,
         "size": 0.38,
-        "color": "#5b6f89"
+        "color": "#5b6f89",
+        "facing": 90,
+        "forwardOffset": -0.265,
+        "sideOffset": 0,
+        "holderHeight": 0.88
       },
       "book": {
         "label": "책",
         "kind": "book",
         "type": "handheld",
-        "x": 4.1,
-        "y": 3.95,
-        "z": 0.76,
+        "x": 3.38,
+        "y": 3.34,
+        "z": 0.87,
         "width": 0.31,
         "depth": 0.25,
         "height": 0.05,
-        "size": 0.26
+        "size": 0.26,
+        "facing": 90
       },
       "trangPhone": {
         "label": "트랑 휴대폰",
         "kind": "phone",
         "type": "handheld",
-        "x": 8.3,
-        "y": 4.08,
-        "z": 0.91,
-        "width": 0.25,
-        "depth": 0.08,
-        "height": 0.15,
+        "x": 5.13,
+        "y": 3.63,
+        "z": 0.98,
+        "width": 0.14,
+        "depth": 0.04,
+        "height": 0.24,
         "size": 0.18,
         "visible": false
       }
@@ -247,14 +215,15 @@
             "나디아",
             "트랑"
           ],
-          "targetX": 5.9,
-          "targetY": 4.4,
-          "targetZ": 0.92,
-          "yaw": 172,
-          "pitch": 19,
-          "zoom": 1.02,
           "fov": 63,
-          "framing": "실내 전체숏"
+          "framing": "실내 전체숏",
+          "targetX": 4.89,
+          "targetY": 3.5,
+          "targetZ": 1.03,
+          "mode": "wide",
+          "yaw": -5,
+          "pitch": 12,
+          "span": 5.85
         },
         "actors": {
           "나디아": {
@@ -272,14 +241,15 @@
             "트랑",
             "나디아"
           ],
-          "targetX": 6.57,
-          "targetY": 3.96,
-          "targetZ": 1.05,
-          "yaw": 151,
-          "pitch": 14,
-          "zoom": 0.98,
           "fov": 47,
-          "framing": "문 쪽 사선 투숏"
+          "framing": "문 쪽 사선 투숏",
+          "targetX": 4.91,
+          "targetY": 4.24,
+          "targetZ": 1.18,
+          "mode": "two",
+          "yaw": -24,
+          "pitch": 7,
+          "span": 4.8
         },
         "actors": {
           "트랑": {
@@ -291,8 +261,12 @@
         },
         "props": {
           "book": {
-            "holder": "나디아",
-            "visible": false
+            "holder": null,
+            "visible": false,
+            "x": 3.34,
+            "y": 2.91,
+            "z": 1.02,
+            "endAt": 0.98
           }
         }
       },
@@ -300,36 +274,42 @@
         "n": 3,
         "camera": {
           "prop": "familyFrame",
-          "targetX": 4.4,
-          "targetY": 4.0,
-          "targetZ": 0.53,
-          "yaw": 178,
-          "pitch": 27,
-          "zoom": 1.22,
           "fov": 29,
           "framing": "책상 높이 인서트",
           "track": false,
-          "overlay": false
+          "overlay": false,
+          "targetX": 3.76,
+          "targetY": 3.57,
+          "targetZ": 0.63,
+          "mode": "insert",
+          "yaw": 63,
+          "pitch": 24,
+          "span": 2.38
         },
         "actors": {
           "나디아": {
-            "x": 4.59,
-            "y": 3.86,
-            "facing": -108,
+            "x": 4.09,
+            "y": 3.19,
+            "facing": 107,
             "activity": "reach"
           }
         },
         "props": {
           "familyFrame": {
-            "x": 4.63,
-            "y": 3.79,
-            "z": 0.04,
+            "x": 3.9,
+            "y": 3.66,
+            "z": 0.02,
             "holder": null,
-            "fall": true
+            "fall": true,
+            "facing": 85,
+            "startDelay": 0.39,
+            "endAt": 0.84,
+            "arcHeight": 0.09
           },
           "bag": {
             "holder": "나디아",
-            "attachPoint": "back"
+            "attachPoint": "back",
+            "endAt": 0.56
           }
         }
       },
@@ -339,26 +319,31 @@
           "targets": [
             "나디아"
           ],
-          "targetX": 4.58,
-          "targetY": 3.82,
-          "targetZ": 0.78,
-          "yaw": 155,
-          "pitch": 8,
-          "zoom": 1.35,
           "fov": 47,
-          "framing": "낮은 사선 미디엄"
+          "framing": "낮은 사선 미디엄",
+          "targetX": 4.08,
+          "targetY": 3.35,
+          "targetZ": 0.87,
+          "mode": "medium",
+          "yaw": 25,
+          "pitch": 6,
+          "span": 3.91
         },
         "actors": {
           "나디아": {
-            "facing": 145,
-            "activity": "reach",
+            "facing": -24,
+            "activity": "bend reach",
             "bend": 0.64
           }
         },
         "props": {
           "familyFrame": {
             "holder": "나디아",
-            "z": 0.94
+            "z": 0.94,
+            "hand": "left",
+            "holderHeight": 1.07,
+            "startDelay": 0.47,
+            "endAt": 0.95
           }
         }
       },
@@ -366,22 +351,26 @@
         "n": 5,
         "camera": {
           "prop": "familyFrame",
-          "yaw": 153,
-          "pitch": 37,
-          "zoom": 1.88,
           "fov": 29,
-          "framing": "액자 가까이 인서트"
+          "framing": "액자 가까이 인서트",
+          "targetZ": 1.2,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -9,
+          "pitch": 21,
+          "span": 1.27
         },
         "actors": {
           "나디아": {
             "activity": "gesture",
-            "facing": 108
+            "facing": 65
           },
           "트랑": {
-            "x": 5.61,
-            "y": 3.48,
-            "facing": -97,
-            "activity": "gesture"
+            "x": 5.26,
+            "y": 3.64,
+            "facing": -110,
+            "activity": "walk",
+            "endAt": 0.55
           }
         },
         "props": {
@@ -400,14 +389,15 @@
             "나디아",
             "트랑"
           ],
-          "targetX": 5.14,
-          "targetY": 3.68,
-          "targetZ": 1.13,
-          "yaw": 147,
-          "pitch": 15,
-          "zoom": 1.3,
           "fov": 47,
-          "framing": "액자 너머 투숏"
+          "framing": "액자 너머 투숏",
+          "targetX": 4.68,
+          "targetY": 3.4,
+          "targetZ": 1.26,
+          "mode": "two",
+          "yaw": -9,
+          "pitch": 8,
+          "span": 2.69
         },
         "actors": {
           "나디아": {
@@ -432,21 +422,22 @@
           "targets": [
             "트랑"
           ],
-          "targetX": 5.55,
-          "targetY": 3.5,
-          "targetZ": 1.2,
-          "yaw": 245,
-          "pitch": 12,
-          "zoom": 1.39,
           "fov": 47,
-          "framing": "나디아 어깨 너머 트랑"
+          "framing": "나디아 어깨 너머 트랑",
+          "targetX": 5.07,
+          "targetY": 3.6,
+          "targetZ": 1.35,
+          "mode": "ots",
+          "yaw": -78,
+          "pitch": 5,
+          "span": 2.29
         },
         "actors": {
           "나디아": {
             "activity": "speaking"
           },
           "트랑": {
-            "facing": -70,
+            "facing": -111,
             "activity": "speaking"
           }
         },
@@ -464,40 +455,42 @@
             "나디아",
             "트랑"
           ],
-          "targetX": 6.75,
-          "targetY": 4.49,
-          "targetZ": 0.84,
-          "yaw": 160,
-          "pitch": 19,
-          "zoom": 1.18,
           "fov": 63,
-          "framing": "출입문 쪽 미디엄 와이드"
+          "framing": "출입문 쪽 미디엄 와이드",
+          "targetX": 4.81,
+          "targetY": 4.59,
+          "targetZ": 0.95,
+          "mode": "wide",
+          "yaw": -41,
+          "pitch": 12,
+          "span": 5.21
         },
         "actors": {
           "트랑": {
-            "x": 9.46,
-            "y": 5.78,
-            "facing": 61,
+            "x": 5.58,
+            "y": 6.2,
+            "facing": 6,
             "activity": "run",
-            "startDelay": 0.36,
+            "startDelay": 0.25,
             "visible": false
           },
           "나디아": {
-            "x": 9.16,
-            "y": 5.6,
-            "facing": 68,
+            "x": 5.1,
+            "y": 5.71,
+            "facing": 23,
             "activity": "run",
-            "startDelay": 0.36,
+            "startDelay": 0.47,
             "visible": false
           }
         },
         "props": {
           "familyFrame": {
             "holder": null,
-            "x": 4.2,
-            "y": 4.13,
-            "z": 0.75,
-            "releaseAt": 0.31
+            "x": 3.53,
+            "y": 3.73,
+            "z": 0.87,
+            "releaseAt": 0.31,
+            "facing": 90
           },
           "trangPhone": {
             "holder": "트랑",
@@ -513,41 +506,42 @@
       "width": 10,
       "depth": 6,
       "setting": "classroom",
-      "time": "day"
+      "time": "day",
+      "sharedSet": "2-2"
     },
     "actors": {
       "김 선생님": {
-        "x": 5.49,
-        "y": 5.03,
-        "facing": -153,
+        "x": 7.52,
+        "y": 2.55,
+        "facing": -82,
         "pose": "standing",
         "color": "#9f91b8"
       },
       "트랑": {
-        "x": 4.06,
-        "y": 2.22,
-        "facing": 0,
+        "x": 5.55,
+        "y": 1.82,
+        "facing": 33,
         "pose": "standing",
         "color": "#799cca"
       },
       "나디아": {
-        "x": 5.7,
-        "y": 2.35,
-        "facing": -22,
+        "x": 4.1,
+        "y": 1.98,
+        "facing": 45,
         "pose": "seated",
         "color": "#81a99a"
       },
       "루카스": {
-        "x": 4.0,
-        "y": 4.17,
-        "facing": 178,
+        "x": 5.75,
+        "y": 4.02,
+        "facing": 136,
         "pose": "seated",
         "color": "#d5ae64"
       },
       "아델": {
-        "x": 5.7,
-        "y": 4.17,
-        "facing": -149,
+        "x": 4.42,
+        "y": 4.02,
+        "facing": 117,
         "pose": "seated",
         "color": "#c3899a"
       }
@@ -555,15 +549,6 @@
     "props": {
       "board": {
         "label": "가족 소개하기",
-        "kind": "board",
-        "type": "fixture",
-        "x": 5.0,
-        "y": 5.8,
-        "z": 0.9,
-        "width": 4.08,
-        "depth": 0.12,
-        "height": 1.47,
-        "size": 2.16,
         "title": "가족 소개하기",
         "rows": [
           "할아버지 · 할머니",
@@ -571,88 +556,16 @@
           "형 · 오빠 · 누나 · 언니 · 남동생 · 여동생"
         ]
       },
-      "table": {
-        "label": "강의실 긴 테이블",
-        "kind": "table",
-        "type": "fixture",
-        "x": 5.0,
-        "y": 3.25,
-        "z": 0,
-        "width": 4.65,
-        "depth": 1.16,
-        "height": 0.74,
-        "size": 2.0
-      },
-      "lectern": {
-        "label": "교탁",
-        "kind": "lectern",
-        "type": "fixture",
-        "x": 6.3,
-        "y": 5.03,
-        "z": 0,
-        "width": 0.95,
-        "depth": 0.56,
-        "height": 0.9,
-        "size": 0.86
-      },
-      "chairTrang": {
-        "label": "트랑 좌석",
-        "kind": "chair",
-        "type": "fixture",
-        "x": 4.06,
-        "y": 2.35,
-        "z": 0,
-        "width": 0.61,
-        "depth": 0.58,
-        "height": 0.46,
-        "size": 0.57
-      },
-      "chairNadia": {
-        "label": "나디아 좌석",
-        "kind": "chair",
-        "type": "fixture",
-        "x": 5.7,
-        "y": 2.35,
-        "z": 0,
-        "width": 0.61,
-        "depth": 0.58,
-        "height": 0.46,
-        "size": 0.57
-      },
-      "chairLucas": {
-        "label": "루카스 좌석",
-        "kind": "chair",
-        "type": "fixture",
-        "x": 4.0,
-        "y": 4.17,
-        "z": 0,
-        "width": 0.61,
-        "depth": 0.58,
-        "height": 0.46,
-        "size": 0.57
-      },
-      "chairAdele": {
-        "label": "아델 좌석",
-        "kind": "chair",
-        "type": "fixture",
-        "x": 5.7,
-        "y": 4.17,
-        "z": 0,
-        "width": 0.61,
-        "depth": 0.58,
-        "height": 0.46,
-        "size": 0.57
-      },
       "lucasPhone": {
         "label": "루카스 가족사진 휴대폰",
         "kind": "phone",
         "type": "handheld",
-        "x": 4.04,
-        "y": 3.82,
-        "z": 0.76,
-        "width": 0.61,
-        "depth": 0.08,
-        "height": 0.33,
+        "x": 5.57,
+        "y": 3.42,
+        "z": 0.87,
+        "width": 0.19,
+        "depth": 0.028,
+        "height": 0.12,
         "size": 0.42,
         "photoKey": "lucas-family",
         "photoPeople": [
@@ -662,7 +575,45 @@
           "누나",
           "루카스"
         ],
-        "visible": false
+        "visible": false,
+        "positioned": true,
+        "facing": 180
+      },
+      "trangPad": {
+        "type": "fixture",
+        "kind": "notebook",
+        "label": "공책",
+        "x": 5.55,
+        "y": 2.64,
+        "z": 0.87,
+        "facing": 0
+      },
+      "nadiaPad": {
+        "type": "fixture",
+        "kind": "notebook",
+        "label": "공책",
+        "x": 4.1,
+        "y": 2.64,
+        "z": 0.87,
+        "facing": 0
+      },
+      "adelePad": {
+        "type": "fixture",
+        "kind": "notebook",
+        "label": "공책",
+        "x": 4.42,
+        "y": 3.34,
+        "z": 0.87,
+        "facing": 180
+      },
+      "lucasPad": {
+        "type": "fixture",
+        "kind": "notebook",
+        "label": "공책",
+        "x": 5.9,
+        "y": 3.34,
+        "z": 0.87,
+        "facing": 180
       }
     },
     "shots": [
@@ -676,18 +627,19 @@
             "루카스",
             "아델"
           ],
-          "targetX": 5.0,
-          "targetY": 3.81,
-          "targetZ": 0.95,
-          "yaw": 180,
-          "pitch": 19,
-          "zoom": 1.08,
           "fov": 63,
-          "framing": "교실 정면 와이드"
+          "framing": "교실 정면 와이드",
+          "targetX": 5.5,
+          "targetY": 3.07,
+          "targetZ": 1.08,
+          "mode": "wide",
+          "yaw": -63,
+          "pitch": 11,
+          "span": 6.95
         },
         "actors": {
           "트랑": {
-            "y": 2.35,
+            "y": 1.98,
             "pose": "seated",
             "activity": "sit"
           }
@@ -697,14 +649,14 @@
         "n": 10,
         "camera": {
           "prop": "board",
-          "targetX": 5.0,
-          "targetY": 5.8,
-          "targetZ": 1.63,
-          "yaw": 180,
-          "pitch": 6,
-          "zoom": 0.59,
           "fov": 29,
-          "framing": "칠판 인서트"
+          "framing": "칠판 인서트",
+          "targetZ": 1.56,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -90,
+          "pitch": 2,
+          "span": 4.46
         }
       },
       {
@@ -713,33 +665,39 @@
           "targets": [
             "김 선생님"
           ],
-          "targetX": 5.45,
-          "targetY": 4.94,
-          "targetZ": 1.18,
-          "yaw": 154,
-          "pitch": 11,
-          "zoom": 1.34,
           "fov": 47,
-          "framing": "교탁 옆 선생님 미디엄"
+          "framing": "교탁 옆 선생님 미디엄",
+          "targetZ": 1.26,
+          "mode": "medium",
+          "yaw": -62,
+          "pitch": 6,
+          "span": 2.69
         },
         "actors": {
           "김 선생님": {
-            "facing": -120,
+            "facing": -52,
             "activity": "gesture"
           },
           "루카스": {
-            "activity": "reach"
+            "activity": "reach",
+            "facing": -174
+          },
+          "트랑": {
+            "facing": 6
+          },
+          "나디아": {
+            "facing": 39
+          },
+          "아델": {
+            "facing": 106
           }
         },
         "props": {
           "lucasPhone": {
             "visible": true,
             "holder": "루카스",
-            "z": 1.02,
-            "offsetX": 0.08,
-            "offsetY": -0.38,
-            "holderHeight": 1.02,
-            "facing": 180
+            "z": 1.12,
+            "endAt": 0.86
           }
         }
       },
@@ -750,14 +708,13 @@
             "루카스",
             "트랑"
           ],
-          "targetX": 4.12,
-          "targetY": 3.4,
-          "targetZ": 1.08,
-          "yaw": 131,
-          "pitch": 16,
-          "zoom": 1.08,
           "fov": 47,
-          "framing": "루카스와 맞은편 사선 투숏"
+          "framing": "루카스와 맞은편 사선 투숏",
+          "targetZ": 1.02,
+          "mode": "two",
+          "yaw": -72,
+          "pitch": 10,
+          "span": 3.35
         },
         "actors": {
           "루카스": {
@@ -770,11 +727,14 @@
         "n": 13,
         "camera": {
           "prop": "lucasPhone",
-          "yaw": 176,
-          "pitch": 43,
-          "zoom": 2.0,
           "fov": 29,
-          "framing": "휴대폰 위 인서트"
+          "framing": "휴대폰 위 인서트",
+          "targetZ": 1.18,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -119,
+          "pitch": 27,
+          "span": 0.79
         },
         "actors": {
           "루카스": {
@@ -797,18 +757,25 @@
         "n": 14,
         "camera": {
           "prop": "lucasPhone",
-          "yaw": 176,
-          "pitch": 43,
-          "zoom": 2.0,
           "fov": 29,
-          "framing": "화면 가까운 인서트"
+          "framing": "화면 가까운 인서트",
+          "targetZ": 1.18,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -119,
+          "pitch": 27,
+          "span": 0.79
         },
         "actors": {
           "루카스": {
-            "activity": "gesture"
+            "activity": "gesture",
+            "facing": -122
           },
           "트랑": {
             "activity": "gesture"
+          },
+          "아델": {
+            "facing": 84
           }
         },
         "props": {
@@ -828,22 +795,21 @@
             "아델",
             "루카스"
           ],
-          "targetX": 4.85,
-          "targetY": 4.11,
-          "targetZ": 1.06,
-          "yaw": 158,
-          "pitch": 13,
-          "zoom": 1.31,
           "fov": 47,
-          "framing": "아델·루카스 사선 투숏"
+          "framing": "아델·루카스 사선 투숏",
+          "targetZ": 1.03,
+          "mode": "two",
+          "yaw": -33,
+          "pitch": 9,
+          "span": 2.7
         },
         "actors": {
           "아델": {
-            "facing": -97,
+            "facing": 79,
             "activity": "speaking"
           },
           "루카스": {
-            "facing": 156,
+            "facing": -111,
             "activity": "gesture"
           }
         },
@@ -862,18 +828,19 @@
           "targets": [
             "루카스"
           ],
-          "targetX": 4.1,
-          "targetY": 4.11,
-          "targetZ": 1.12,
-          "yaw": 120,
-          "pitch": 10,
-          "zoom": 1.27,
           "fov": 47,
-          "framing": "아델 어깨 너머 루카스"
+          "framing": "아델 어깨 너머 루카스",
+          "targetX": 5.54,
+          "targetY": 4.02,
+          "targetZ": 1.08,
+          "mode": "ots",
+          "yaw": -58,
+          "pitch": 7,
+          "span": 2.39
         },
         "actors": {
           "루카스": {
-            "facing": 96,
+            "facing": -99,
             "activity": "speaking"
           },
           "아델": {
@@ -893,14 +860,13 @@
             "트랑",
             "나디아"
           ],
-          "targetX": 4.9,
-          "targetY": 2.36,
-          "targetZ": 1.1,
-          "yaw": 18,
-          "pitch": 13,
-          "zoom": 1.13,
           "fov": 47,
-          "framing": "맞은편 청자 미디엄"
+          "framing": "맞은편 청자 미디엄",
+          "targetZ": 1.04,
+          "mode": "two",
+          "yaw": -36,
+          "pitch": 7,
+          "span": 2.86
         },
         "actors": {
           "트랑": {
@@ -921,22 +887,21 @@
             "루카스",
             "나디아"
           ],
-          "targetX": 4.82,
-          "targetY": 3.29,
-          "targetZ": 1.1,
-          "yaw": 113,
-          "pitch": 15,
-          "zoom": 1.06,
           "fov": 47,
-          "framing": "루카스·나디아 투숏"
+          "framing": "루카스·나디아 투숏",
+          "targetZ": 1.04,
+          "mode": "two",
+          "yaw": -54,
+          "pitch": 12,
+          "span": 3.95
         },
         "actors": {
           "루카스": {
-            "facing": 138,
+            "facing": -141,
             "activity": "speaking"
           },
           "나디아": {
-            "facing": -41,
+            "facing": 39,
             "activity": "speaking"
           }
         }
@@ -945,12 +910,15 @@
         "n": 19,
         "camera": {
           "prop": "lucasPhone",
-          "yaw": 176,
-          "pitch": 43,
-          "zoom": 2.16,
           "fov": 29,
           "framing": "폰 화면 인서트",
-          "motion": "push"
+          "motion": "push",
+          "targetZ": 1.18,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -119,
+          "pitch": 27,
+          "span": 0.79
         },
         "actors": {
           "루카스": {
@@ -973,35 +941,35 @@
   {
     "id": "S303",
     "stage": {
-      "width": 11,
-      "depth": 6,
+      "width": 10,
+      "depth": 7,
       "setting": "hallway"
     },
     "actors": {
       "트랑": {
-        "x": 1.95,
-        "y": 5.4,
-        "facing": 135
+        "x": 6.71,
+        "y": 6.65,
+        "facing": -135
       },
       "나디아": {
-        "x": 2.65,
-        "y": 5.55,
-        "facing": 132
+        "x": 6.87,
+        "y": 6.01,
+        "facing": -138
       },
       "아델": {
-        "x": 3.2,
-        "y": 5.35,
-        "facing": 138
+        "x": 6.91,
+        "y": 5.3,
+        "facing": -132
       },
       "정 선생님": {
-        "x": 8.5,
-        "y": 3.6,
-        "facing": 270
+        "x": 5.05,
+        "y": 0.18,
+        "facing": 0
       },
       "루카스": {
-        "x": 2.6,
-        "y": 5.6,
-        "facing": 102,
+        "x": 7.11,
+        "y": 3.42,
+        "facing": -168,
         "visible": false
       }
     },
@@ -1010,66 +978,70 @@
         "label": "교실 문",
         "kind": "door",
         "type": "fixture",
-        "x": 2.7,
-        "y": 5.9,
+        "x": 7.35,
+        "y": 5.98,
         "width": 1.65,
         "depth": 0.16,
         "height": 2.35,
-        "visible": true
+        "visible": true,
+        "facing": 90
       },
       "parcel": {
         "label": "소포 · From Emma",
         "kind": "parcel",
         "type": "handheld",
-        "x": 8.2,
-        "y": 3.6,
+        "x": 5.05,
+        "y": 0.48,
         "z": 1,
         "width": 0.42,
         "depth": 0.36,
         "height": 0.23,
         "holder": "정 선생님",
         "hand": "left",
-        "forwardOffset": 0.28,
+        "forwardOffset": 0.47,
         "visible": true,
         "state": "닫힘",
-        "screen": "From Emma"
+        "screen": "From Emma",
+        "sideOffset": 0.16,
+        "holderHeight": 0.94
       },
       "adelePhone": {
         "label": "아델 휴대폰",
         "kind": "phone",
         "type": "handheld",
-        "x": 4.8,
-        "y": 3.43,
+        "x": 4.88,
+        "y": 3.88,
         "z": 1,
         "width": 0.15,
         "depth": 0.07,
         "height": 0.25,
         "holder": "아델",
         "hand": "right",
-        "forwardOffset": 0.2,
-        "heightOffset": 0.25,
+        "forwardOffset": 0.48,
+        "heightOffset": -0.02,
         "visible": false,
         "screen": "자매 사진 · 오른쪽이 언니",
         "photoKey": "adele-sister",
         "photoPeople": [
           "아델",
           "언니"
-        ]
+        ],
+        "sideOffset": 0.19
       },
       "magazine": {
         "label": "아델 언니가 실린 잡지",
         "kind": "magazine",
         "type": "handheld",
-        "x": 5.06,
-        "y": 3.6,
-        "z": 1,
+        "x": 4.86,
+        "y": 4.2,
+        "z": 1.06,
         "width": 0.36,
         "depth": 0.06,
         "height": 0.43,
         "holder": null,
         "hand": "right",
-        "forwardOffset": 0.22,
-        "heightOffset": 0.08,
+        "forwardOffset": 0.41,
+        "heightOffset": -0.02,
         "visible": false,
         "state": "표지",
         "photoPeople": [
@@ -1087,39 +1059,39 @@
             "아델",
             "정 선생님"
           ],
-          "targetX": 5.15,
-          "targetY": 3.9,
-          "targetZ": 0.82,
-          "yaw": 161,
-          "pitch": 16,
           "fov": 63,
-          "zoom": 1.08,
           "framing": "복도 전체숏",
-          "motion": "static"
+          "targetX": 5.46,
+          "targetY": 3.09,
+          "targetZ": 0.97,
+          "mode": "wide",
+          "yaw": -126,
+          "pitch": 11,
+          "span": 8.3
         },
         "actors": {
           "트랑": {
-            "x": 3.9,
-            "y": 2.72,
-            "facing": 130,
+            "x": 4.24,
+            "y": 4.91,
+            "facing": -140,
             "activity": "walk"
           },
           "나디아": {
-            "x": 3.95,
-            "y": 4.25,
-            "facing": 126,
+            "x": 5.68,
+            "y": 4.9,
+            "facing": -144,
             "activity": "walk"
           },
           "아델": {
-            "x": 4.85,
-            "y": 3.55,
-            "facing": 90,
+            "x": 5.0,
+            "y": 3.63,
+            "facing": -180,
             "activity": "walk"
           },
           "정 선생님": {
-            "x": 6.55,
-            "y": 3.58,
-            "facing": 270,
+            "x": 5.03,
+            "y": 2.23,
+            "facing": -18,
             "activity": "walk"
           }
         }
@@ -1131,36 +1103,38 @@
             "아델",
             "정 선생님"
           ],
-          "targetZ": 1.11,
-          "yaw": 161,
-          "pitch": 12,
           "fov": 47,
-          "zoom": 1.16,
           "framing": "사선 투숏",
-          "motion": "static"
+          "targetZ": 1.22,
+          "mode": "two",
+          "yaw": -120,
+          "pitch": 8,
+          "span": 2.95
         },
         "actors": {
           "트랑": {
-            "facing": 58,
+            "facing": 148,
             "activity": "listen"
           },
           "나디아": {
-            "facing": 128,
+            "facing": -142,
             "activity": "listen"
           },
           "아델": {
-            "facing": 91,
+            "facing": -179,
             "activity": "reach"
           },
           "정 선생님": {
-            "facing": 270,
+            "facing": -18,
             "activity": "reach"
           }
         },
         "props": {
           "parcel": {
             "holder": "아델",
-            "hand": "left"
+            "hand": "left",
+            "startDelay": 0.19,
+            "endAt": 0.74
           }
         }
       },
@@ -1168,13 +1142,14 @@
         "n": 22,
         "camera": {
           "prop": "parcel",
-          "targetZ": 1.04,
-          "yaw": 164,
-          "pitch": 38,
           "fov": 28,
-          "zoom": 2.14,
           "framing": "소포 라벨 인서트",
-          "motion": "static"
+          "targetZ": 1.06,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -118,
+          "pitch": 32,
+          "span": 1.03
         },
         "actors": {
           "트랑": {
@@ -1195,28 +1170,33 @@
             "트랑",
             "나디아"
           ],
-          "targetX": 3.92,
-          "targetY": 3.48,
-          "targetZ": 1.13,
-          "yaw": 108,
-          "pitch": 12,
           "fov": 47,
-          "zoom": 1.34,
           "framing": "미디엄 투숏",
-          "motion": "static"
+          "targetZ": 1.25,
+          "mode": "two",
+          "yaw": -144,
+          "pitch": 6,
+          "span": 2.7
         },
         "actors": {
           "트랑": {
-            "facing": 49,
+            "facing": 139,
             "activity": "speak"
           },
           "나디아": {
-            "facing": 124,
+            "facing": -146,
             "activity": "speak"
           },
           "아델": {
-            "facing": 270,
+            "facing": -24,
             "activity": "listen"
+          },
+          "정 선생님": {
+            "x": 5.07,
+            "y": -1.12,
+            "facing": -180,
+            "activity": "walk",
+            "visible": false
           }
         }
       },
@@ -1224,25 +1204,26 @@
         "n": 24,
         "camera": {
           "prop": "adelePhone",
-          "targetZ": 1.32,
-          "yaw": 102,
-          "pitch": 34,
           "fov": 29,
-          "zoom": 2.3,
           "framing": "휴대폰 화면 인서트",
-          "motion": "static"
+          "targetZ": 1.27,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -145,
+          "pitch": 21,
+          "span": 0.95
         },
         "actors": {
           "트랑": {
-            "facing": 53,
+            "facing": 143,
             "activity": "listen"
           },
           "나디아": {
-            "facing": 123,
+            "facing": -147,
             "activity": "listen"
           },
           "아델": {
-            "facing": 273,
+            "facing": -27,
             "activity": "gesture"
           }
         },
@@ -1250,7 +1231,8 @@
           "adelePhone": {
             "holder": "아델",
             "hand": "right",
-            "visible": true
+            "visible": true,
+            "heightOffset": -0.02
           }
         }
       },
@@ -1262,17 +1244,19 @@
             "나디아",
             "아델"
           ],
-          "targetZ": 1.09,
-          "yaw": 194,
-          "pitch": 12,
           "fov": 47,
-          "zoom": 0.94,
           "framing": "미디엄 쓰리숏",
-          "motion": "static"
+          "targetX": 4.88,
+          "targetY": 4.4,
+          "targetZ": 1.21,
+          "mode": "group",
+          "yaw": -128,
+          "pitch": 9,
+          "span": 3.69
         },
         "actors": {
           "트랑": {
-            "facing": 50,
+            "facing": 140,
             "activity": "gesture"
           },
           "나디아": {
@@ -1284,7 +1268,7 @@
         },
         "props": {
           "adelePhone": {
-            "heightOffset": 0.03
+            "heightOffset": -0.02
           }
         }
       },
@@ -1292,14 +1276,14 @@
         "n": 26,
         "camera": {
           "prop": "parcel",
-          "targetZ": 1.15,
-          "yaw": 192,
-          "pitch": 38,
           "fov": 29,
-          "zoom": 1.3,
           "framing": "상자와 잡지 인서트",
-          "motion": "static",
-          "overlay": false
+          "overlay": false,
+          "targetZ": 1.23,
+          "mode": "insert",
+          "yaw": -133,
+          "pitch": 32,
+          "span": 1.78
         },
         "actors": {
           "트랑": {
@@ -1309,7 +1293,7 @@
             "activity": "listen"
           },
           "아델": {
-            "facing": 260,
+            "facing": -27,
             "activity": "reach"
           }
         },
@@ -1323,7 +1307,8 @@
           "magazine": {
             "visible": true,
             "holder": "아델",
-            "state": "장 넘김"
+            "state": "장 넘김",
+            "startDelay": 0.34
           }
         }
       },
@@ -1333,17 +1318,19 @@
           "targets": [
             "아델"
           ],
-          "targetZ": 1.1,
-          "yaw": 205,
-          "pitch": 12,
           "fov": 47,
-          "zoom": 1.27,
           "framing": "인물과 잡지 미디엄",
-          "motion": "static"
+          "targetX": 4.95,
+          "targetY": 3.77,
+          "targetZ": 1.28,
+          "mode": "medium",
+          "yaw": -112,
+          "pitch": 7,
+          "span": 2.42
         },
         "actors": {
           "아델": {
-            "facing": 264,
+            "facing": -27,
             "activity": "gesture"
           }
         },
@@ -1361,19 +1348,19 @@
           "targets": [
             "나디아"
           ],
-          "targetX": 4.19,
-          "targetY": 4.1,
-          "targetZ": 1.16,
-          "yaw": 132,
-          "pitch": 11,
           "fov": 47,
-          "zoom": 1.41,
           "framing": "잡지 너머 나디아 미디엄",
-          "motion": "static"
+          "targetX": 5.67,
+          "targetY": 4.79,
+          "targetZ": 1.32,
+          "mode": "medium",
+          "yaw": -139,
+          "pitch": 5,
+          "span": 2.12
         },
         "actors": {
           "나디아": {
-            "facing": 127,
+            "facing": -143,
             "activity": "react"
           },
           "아델": {
@@ -1390,41 +1377,44 @@
             "트랑",
             "나디아"
           ],
-          "targetX": 4.7,
-          "targetY": 4.08,
-          "targetZ": 0.95,
-          "yaw": 236,
-          "pitch": 16,
           "fov": 58,
-          "zoom": 1.45,
           "framing": "복도 사선 미디엄 와이드",
-          "motion": "static"
+          "targetX": 5.49,
+          "targetY": 4.07,
+          "targetZ": 0.99,
+          "mode": "wide",
+          "yaw": -128,
+          "pitch": 12,
+          "span": 5.62
         },
         "actors": {
           "루카스": {
-            "x": 5.26,
-            "y": 4.72,
-            "facing": 195,
+            "x": 6.17,
+            "y": 3.2,
+            "facing": -70,
             "visible": true,
-            "activity": "reach"
+            "activity": "walk reach",
+            "endAt": 0.6
           },
           "아델": {
-            "facing": 18,
+            "facing": 128,
             "activity": "react"
           },
           "나디아": {
-            "facing": 70,
+            "facing": 160,
             "activity": "listen"
           },
           "트랑": {
-            "facing": 32,
+            "facing": 122,
             "activity": "listen"
           }
         },
         "props": {
           "magazine": {
             "holder": "루카스",
-            "hand": "right"
+            "hand": "right",
+            "startDelay": 0.54,
+            "endAt": 0.94
           }
         }
       },
@@ -1435,21 +1425,21 @@
             "루카스",
             "아델"
           ],
-          "targetZ": 1.11,
-          "yaw": 245,
-          "pitch": 12,
           "fov": 47,
-          "zoom": 1.33,
           "framing": "측면 투숏",
-          "motion": "static"
+          "targetZ": 1.23,
+          "mode": "two",
+          "yaw": -159,
+          "pitch": 7,
+          "span": 2.76
         },
         "actors": {
           "루카스": {
-            "facing": 199,
+            "facing": -71,
             "activity": "speak"
           },
           "아델": {
-            "facing": 19,
+            "facing": 109,
             "activity": "speak"
           }
         }
@@ -1461,30 +1451,28 @@
             "트랑",
             "나디아"
           ],
-          "targetX": 4.14,
-          "targetY": 3.67,
-          "targetZ": 1.14,
-          "yaw": 57,
-          "pitch": 13,
           "fov": 47,
-          "zoom": 1.18,
           "framing": "루카스 너머 반응 투숏",
-          "motion": "static"
+          "targetZ": 1.27,
+          "mode": "two",
+          "yaw": -142,
+          "pitch": 6,
+          "span": 2.98
         },
         "actors": {
           "루카스": {
-            "facing": 201,
+            "facing": -69,
             "activity": "react"
           },
           "아델": {
             "activity": "hold"
           },
           "트랑": {
-            "facing": 16,
+            "facing": 106,
             "activity": "react"
           },
           "나디아": {
-            "facing": 161,
+            "facing": -109,
             "activity": "react"
           }
         }
@@ -1574,15 +1562,17 @@
             "나디아",
             "시우"
           ],
-          "targetX": 5.1,
-          "targetY": 3.18,
-          "targetZ": 0.85,
-          "yaw": 132,
-          "pitch": 18,
           "fov": 63,
-          "zoom": 1.15,
           "framing": "캠퍼스 이동 전체숏",
-          "motion": "pan"
+          "motion": "pan",
+          "targetX": 5.91,
+          "targetY": 3.23,
+          "targetZ": 1.02,
+          "mode": "wide",
+          "yaw": 134,
+          "pitch": 12,
+          "span": 7.2,
+          "fromTargetX": 4.25
         },
         "actors": {
           "트랑": {
@@ -1606,13 +1596,17 @@
             "트랑",
             "나디아"
           ],
-          "targetZ": 1.11,
-          "yaw": 140,
-          "pitch": 13,
           "fov": 47,
-          "zoom": 1.13,
           "framing": "걸음을 따르는 미디엄 투숏",
-          "motion": "pan"
+          "motion": "pan",
+          "targetX": 5.3,
+          "targetY": 3.16,
+          "targetZ": 1.21,
+          "mode": "two",
+          "yaw": 135,
+          "pitch": 8,
+          "span": 3.35,
+          "fromTargetX": 3.78
         },
         "actors": {
           "트랑": {
@@ -1639,13 +1633,16 @@
             "나디아",
             "시우"
           ],
-          "targetZ": 0.99,
-          "yaw": 78,
-          "pitch": 16,
           "fov": 58,
-          "zoom": 1.61,
           "framing": "반대 방향 미디엄 와이드",
-          "motion": "static"
+          "targetX": 7.92,
+          "targetY": 3.16,
+          "targetZ": 1.07,
+          "mode": "wide",
+          "yaw": 137,
+          "pitch": 8,
+          "span": 5.9,
+          "fromTargetX": 6.83
         },
         "actors": {
           "트랑": {
@@ -1674,15 +1671,15 @@
           "targets": [
             "트랑"
           ],
-          "targetX": 7.53,
-          "targetY": 2.79,
-          "targetZ": 1.12,
-          "yaw": 72,
-          "pitch": 10,
           "fov": 47,
-          "zoom": 1.26,
           "framing": "시우 어깨 너머 트랑 미디엄",
-          "motion": "static"
+          "targetX": 7.48,
+          "targetY": 2.7,
+          "targetZ": 1.25,
+          "mode": "ots",
+          "yaw": 120,
+          "pitch": 5,
+          "span": 2.64
         },
         "actors": {
           "트랑": {
@@ -1703,13 +1700,13 @@
             "시우",
             "트랑"
           ],
-          "targetZ": 1.12,
-          "yaw": 194,
-          "pitch": 12,
           "fov": 47,
-          "zoom": 1.38,
           "framing": "사선 미디엄 투숏",
-          "motion": "static"
+          "targetZ": 1.19,
+          "mode": "two",
+          "yaw": 151,
+          "pitch": 7,
+          "span": 2.91
         },
         "actors": {
           "트랑": {
@@ -1728,13 +1725,13 @@
           "targets": [
             "트랑"
           ],
-          "targetZ": 1.16,
-          "yaw": 135,
-          "pitch": 10,
           "fov": 41,
-          "zoom": 1.26,
           "framing": "트랑 미디엄",
-          "motion": "static"
+          "targetZ": 1.34,
+          "mode": "medium",
+          "yaw": 126,
+          "pitch": 5,
+          "span": 2.15
         },
         "actors": {
           "트랑": {
@@ -1752,15 +1749,13 @@
             "트랑",
             "시우"
           ],
-          "targetX": 8.08,
-          "targetY": 2.8,
-          "targetZ": 1.02,
-          "yaw": 186,
-          "pitch": 17,
           "fov": 47,
-          "zoom": 1.3,
           "framing": "트랑과 시우 휴대폰 투숏",
-          "motion": "static"
+          "targetZ": 1.2,
+          "mode": "two",
+          "yaw": 152,
+          "pitch": 10,
+          "span": 2.98
         },
         "actors": {
           "트랑": {
@@ -1786,13 +1781,15 @@
             "트랑",
             "시우"
           ],
-          "targetZ": 1.11,
-          "yaw": 149,
-          "pitch": 13,
           "fov": 47,
-          "zoom": 1.06,
           "framing": "나디아가 들어오는 미디엄 쓰리숏",
-          "motion": "static"
+          "targetX": 7.9,
+          "targetY": 3.1,
+          "targetZ": 1.16,
+          "mode": "group",
+          "yaw": 139,
+          "pitch": 9,
+          "span": 3.85
         },
         "actors": {
           "트랑": {
@@ -1807,11 +1804,6 @@
             "facing": 247,
             "activity": "speak"
           }
-        },
-        "props": {
-          "trangPhone": {
-            "heightOffset": 0
-          }
         }
       },
       {
@@ -1821,21 +1813,21 @@
             "시우",
             "나디아"
           ],
-          "targetZ": 1.1,
-          "yaw": 24,
-          "pitch": 13,
           "fov": 47,
-          "zoom": 1.34,
           "framing": "시우와 나디아 사선 투숏",
-          "motion": "static"
+          "targetZ": 1.24,
+          "mode": "two",
+          "yaw": 157,
+          "pitch": 8,
+          "span": 3.17
         },
         "actors": {
           "트랑": {
-            "facing": 343,
+            "facing": 52,
             "activity": "listen"
           },
           "시우": {
-            "facing": 288,
+            "facing": -93,
             "activity": "speak"
           },
           "나디아": {
@@ -1859,23 +1851,21 @@
             "시우",
             "트랑"
           ],
-          "targetX": 7.99,
-          "targetY": 2.98,
-          "targetZ": 1.1,
-          "yaw": 307,
-          "pitch": 15,
           "fov": 47,
-          "zoom": 1.15,
           "framing": "나디아 휴대폰 너머 투숏",
-          "motion": "static"
+          "targetZ": 1.22,
+          "mode": "two",
+          "yaw": 155,
+          "pitch": 8,
+          "span": 3.42
         },
         "actors": {
           "트랑": {
-            "facing": 354,
+            "facing": 61,
             "activity": "listen"
           },
           "시우": {
-            "facing": 286,
+            "facing": -99,
             "activity": "speak"
           },
           "나디아": {
@@ -1962,7 +1952,10 @@
         "depth": 0.26,
         "height": 0.26,
         "holder": null,
-        "visible": false
+        "visible": false,
+        "sideOffset": 0.04,
+        "forwardOffset": 0.51,
+        "holderHeight": 0.99
       }
     },
     "shots": [
@@ -1974,15 +1967,15 @@
             "시우",
             "나디아"
           ],
-          "targetX": 5.12,
-          "targetY": 3.27,
-          "targetZ": 0.58,
-          "yaw": 167,
-          "pitch": 19,
-          "zoom": 1.03,
           "fov": 63,
           "framing": "운동장과 벤치 와이드",
-          "motion": "static"
+          "targetX": 5.05,
+          "targetY": 3.79,
+          "targetZ": 0.76,
+          "mode": "wide",
+          "yaw": 164,
+          "pitch": 11,
+          "span": 6.8
         },
         "actors": {
           "시우": {
@@ -2004,15 +1997,15 @@
             "시우",
             "나디아"
           ],
-          "targetX": 5.04,
-          "targetY": 4.49,
-          "targetZ": 0.81,
-          "yaw": 147,
-          "pitch": 13,
-          "zoom": 0.87,
           "fov": 47,
           "framing": "세 사람 옆 사선 미디엄",
-          "motion": "static"
+          "targetX": 5.25,
+          "targetY": 4.54,
+          "targetZ": 0.96,
+          "mode": "group",
+          "yaw": 148,
+          "pitch": 10,
+          "span": 4.3
         },
         "actors": {
           "시우": {
@@ -2029,15 +2022,14 @@
         "n": 44,
         "camera": {
           "prop": "phone",
-          "targetX": 4.92,
-          "targetY": 4.25,
-          "targetZ": 0.92,
-          "yaw": 127,
-          "pitch": 47,
-          "zoom": 1.83,
           "fov": 29,
           "framing": "휴대폰 인서트",
-          "motion": "static"
+          "targetZ": 1.0,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": 141,
+          "pitch": 42,
+          "span": 0.84
         },
         "actors": {
           "트랑": {
@@ -2069,15 +2061,13 @@
             "나디아",
             "시우"
           ],
-          "targetX": 5.65,
-          "targetY": 4.46,
-          "targetZ": 0.83,
-          "yaw": 196,
-          "pitch": 12,
-          "zoom": 1.26,
           "fov": 47,
           "framing": "나디아·시우 투숏",
-          "motion": "static"
+          "targetZ": 1,
+          "mode": "two",
+          "yaw": 163,
+          "pitch": 8,
+          "span": 2.54
         },
         "actors": {
           "트랑": {
@@ -2110,15 +2100,15 @@
             "시우",
             "나디아"
           ],
-          "targetX": 4.18,
-          "targetY": 2.99,
-          "targetZ": 0.8,
-          "yaw": 169,
-          "pitch": 22,
-          "zoom": 1.04,
           "fov": 63,
           "framing": "운동장과 벤치 와이드",
-          "motion": "static"
+          "targetX": 3.46,
+          "targetY": 2.91,
+          "targetZ": 0.94,
+          "mode": "wide",
+          "yaw": 147,
+          "pitch": 15,
+          "span": 8.56
         },
         "actors": {
           "트랑": {
@@ -2144,6 +2134,9 @@
             "z": 1.27,
             "visible": true,
             "arcHeight": 0.38
+          },
+          "phone": {
+            "visible": false
           }
         }
       },
@@ -2154,15 +2147,15 @@
             "시우",
             "트랑"
           ],
-          "targetX": 3.76,
-          "targetY": 3.53,
-          "targetZ": 0.99,
-          "yaw": 109,
-          "pitch": 15,
-          "zoom": 1.45,
           "fov": 63,
           "framing": "벤치 옆 측면 미디엄 와이드",
-          "motion": "static"
+          "targetX": 4.14,
+          "targetY": 3.67,
+          "targetZ": 1.19,
+          "mode": "wide",
+          "yaw": 119,
+          "pitch": 46,
+          "span": 4.25
         },
         "actors": {
           "시우": {
@@ -2185,7 +2178,8 @@
             "y": 3.82,
             "z": 0.94,
             "holder": "시우",
-            "arcHeight": 0.1
+            "arcHeight": 0.1,
+            "endAt": 0.78
           }
         }
       },
@@ -2196,19 +2190,17 @@
             "시우",
             "트랑"
           ],
-          "targetX": 4.5,
-          "targetY": 4.0,
-          "targetZ": 0.91,
-          "yaw": 127,
-          "pitch": 13,
-          "zoom": 1.18,
           "fov": 47,
           "framing": "공을 쥔 시우와 벤치 투숏",
-          "motion": "static"
+          "targetZ": 1.2,
+          "mode": "two",
+          "yaw": 123,
+          "pitch": 7,
+          "span": 2.71
         },
         "actors": {
           "시우": {
-            "facing": -12,
+            "facing": 18,
             "activity": "speaking"
           },
           "트랑": {
@@ -2233,15 +2225,17 @@
             "준영",
             "시우"
           ],
-          "targetX": 3.68,
-          "targetY": 2.78,
-          "targetZ": 0.79,
-          "yaw": 157,
-          "pitch": 16,
-          "zoom": 1.25,
           "fov": 63,
           "framing": "운동장 쪽 미디엄 와이드",
-          "motion": "static"
+          "targetX": 2.69,
+          "targetY": 2.15,
+          "targetZ": 0.95,
+          "mode": "wide",
+          "yaw": 140,
+          "pitch": 13,
+          "span": 6.76,
+          "fromTargetX": 2.6,
+          "fromTargetY": 1.85
         },
         "actors": {
           "준영": {
@@ -2268,15 +2262,13 @@
             "시우",
             "준영"
           ],
-          "targetX": 3.63,
-          "targetY": 3.47,
-          "targetZ": 1.08,
-          "yaw": 170,
-          "pitch": 11,
-          "zoom": 1.63,
           "fov": 47,
           "framing": "시우·준영 손과 얼굴 투숏",
-          "motion": "static"
+          "targetZ": 1.23,
+          "mode": "two",
+          "yaw": 160,
+          "pitch": 6,
+          "span": 2.61
         },
         "actors": {
           "준영": {
@@ -2296,7 +2288,9 @@
             "y": 2.96,
             "z": 0.94,
             "holder": "준영",
-            "arcHeight": 0
+            "arcHeight": 0,
+            "startDelay": 0.16,
+            "endAt": 0.75
           }
         }
       },
@@ -2307,15 +2301,15 @@
             "트랑",
             "나디아"
           ],
-          "targetX": 5.08,
-          "targetY": 4.46,
-          "targetZ": 0.8,
-          "yaw": 218,
-          "pitch": 18,
-          "zoom": 1.11,
           "fov": 47,
           "framing": "준영 어깨 너머 트랑·나디아 투숏",
-          "motion": "static"
+          "targetX": 5.22,
+          "targetY": 4.51,
+          "targetZ": 1.01,
+          "mode": "two",
+          "yaw": 145,
+          "pitch": 12,
+          "span": 3.73
         },
         "actors": {
           "준영": {
@@ -2345,15 +2339,15 @@
             "시우",
             "준영"
           ],
-          "targetX": 4.68,
-          "targetY": 4.0,
-          "targetZ": 0.87,
-          "yaw": 186,
-          "pitch": 14,
-          "zoom": 0.9,
           "fov": 47,
           "framing": "벤치 옆 네 사람 미디엄",
-          "motion": "static"
+          "targetX": 4.47,
+          "targetY": 3.96,
+          "targetZ": 1.04,
+          "mode": "group",
+          "yaw": 138,
+          "pitch": 12,
+          "span": 4.89
         },
         "actors": {
           "준영": {
@@ -2361,7 +2355,7 @@
             "activity": "speaking"
           },
           "시우": {
-            "facing": -102,
+            "facing": -114,
             "activity": "speaking"
           },
           "트랑": {
@@ -2379,15 +2373,13 @@
             "트랑",
             "준영"
           ],
-          "targetX": 3.55,
-          "targetY": 3.94,
-          "targetZ": 0.87,
-          "yaw": 114,
-          "pitch": 12,
-          "zoom": 1.37,
           "fov": 47,
           "framing": "트랑·준영 사선 투숏",
-          "motion": "static"
+          "targetZ": 1.12,
+          "mode": "two",
+          "yaw": 117,
+          "pitch": 8,
+          "span": 2.98
         },
         "actors": {
           "트랑": {
@@ -2409,15 +2401,15 @@
           "targets": [
             "준영"
           ],
-          "targetX": 3.21,
-          "targetY": 3.65,
-          "targetZ": 0.97,
-          "yaw": 44,
-          "pitch": 16,
-          "zoom": 1.15,
           "fov": 47,
           "framing": "트랑·나디아 어깨 너머 준영 미디엄",
-          "motion": "static"
+          "targetX": 3.15,
+          "targetY": 3.54,
+          "targetZ": 1.25,
+          "mode": "ots",
+          "yaw": 69,
+          "pitch": 7,
+          "span": 2.73
         },
         "actors": {
           "트랑": {
@@ -2439,15 +2431,15 @@
             "나디아",
             "트랑"
           ],
-          "targetX": 5.65,
-          "targetY": 4.46,
-          "targetZ": 0.85,
-          "yaw": 194,
-          "pitch": 12,
-          "zoom": 1.25,
           "fov": 47,
           "framing": "나디아 중심 반응 투숏",
-          "motion": "static"
+          "targetX": 5.29,
+          "targetY": 4.54,
+          "targetZ": 1.02,
+          "mode": "two",
+          "yaw": 148,
+          "pitch": 10,
+          "span": 3.52
         },
         "actors": {
           "준영": {
@@ -2471,21 +2463,21 @@
             "시우",
             "준영"
           ],
-          "targetX": 4.54,
-          "targetY": 3.92,
-          "targetZ": 0.87,
-          "yaw": 175,
-          "pitch": 14,
-          "zoom": 1.5,
           "fov": 63,
           "framing": "네 사람 미디엄 와이드",
-          "motion": "static"
+          "targetX": 4.46,
+          "targetY": 3.95,
+          "targetZ": 1.02,
+          "mode": "wide",
+          "yaw": 139,
+          "pitch": 13,
+          "span": 5.42
         },
         "actors": {
           "시우": {
-            "x": 3.72,
-            "y": 3.31,
-            "facing": -81,
+            "x": 3.82,
+            "y": 3.36,
+            "facing": -120,
             "activity": "embrace",
             "armTarget": "준영"
           },
@@ -2510,89 +2502,29 @@
       "width": 10,
       "depth": 6,
       "setting": "room",
-      "time": "night"
+      "time": "night",
+      "sharedSet": "2-1"
     },
     "actors": {
       "트랑": {
-        "x": 4.17,
-        "y": 5.18,
-        "facing": -147,
+        "x": 4.23,
+        "y": 4.26,
+        "facing": -91,
         "pose": "standing",
         "color": "#799cca"
       }
     },
     "props": {
-      "desk": {
-        "label": "창가 책상",
-        "kind": "desk",
-        "type": "fixture",
-        "x": 3.44,
-        "y": 4.35,
-        "z": 0,
-        "width": 2.5,
-        "depth": 0.89,
-        "height": 0.75,
-        "size": 1.9,
-        "color": "#b59b80"
-      },
-      "window": {
-        "label": "창",
-        "kind": "window",
-        "type": "fixture",
-        "x": 3.14,
-        "y": 5.86,
-        "z": 0.94,
-        "width": 2.26,
-        "depth": 0.1,
-        "height": 1.32,
-        "size": 1.5
-      },
-      "door": {
-        "label": "출입문",
-        "kind": "door",
-        "type": "fixture",
-        "x": 9.22,
-        "y": 5.81,
-        "z": 0,
-        "width": 1.27,
-        "depth": 0.13,
-        "height": 2.11,
-        "size": 1.25
-      },
-      "bed": {
-        "label": "침대",
-        "kind": "bed",
-        "type": "fixture",
-        "x": 1.23,
-        "y": 4.4,
-        "z": 0,
-        "width": 1.35,
-        "depth": 2.35,
-        "height": 0.54,
-        "size": 1.6
-      },
-      "chair": {
-        "label": "책상 의자",
-        "kind": "chair",
-        "type": "fixture",
-        "x": 4.17,
-        "y": 5.04,
-        "z": 0,
-        "width": 0.57,
-        "depth": 0.55,
-        "height": 0.47,
-        "size": 0.56
-      },
       "familyFrame": {
         "label": "트랑 가족사진 액자",
         "kind": "frame",
         "type": "handheld",
-        "x": 4.2,
-        "y": 4.13,
-        "z": 0.75,
-        "width": 0.61,
-        "depth": 0.08,
-        "height": 0.48,
+        "x": 3.53,
+        "y": 3.73,
+        "z": 0.87,
+        "width": 0.4,
+        "depth": 0.065,
+        "height": 0.31,
         "size": 0.52,
         "photoKey": "trang-family",
         "photoPeople": [
@@ -2601,21 +2533,22 @@
           "트랑",
           "언니",
           "남동생"
-        ]
+        ],
+        "facing": 90
       },
       "selfiePhone": {
         "label": "셀카 녹화 휴대폰",
         "kind": "phone",
         "type": "handheld",
-        "x": 3.71,
-        "y": 4.18,
-        "z": 0.75,
-        "width": 0.28,
-        "depth": 0.09,
-        "height": 0.45,
+        "x": 3.45,
+        "y": 4.22,
+        "z": 0.91,
+        "width": 0.135,
+        "depth": 0.035,
+        "height": 0.23,
         "size": 0.34,
         "screen": "off",
-        "facing": 31
+        "facing": 90
       }
     },
     "shots": [
@@ -2625,20 +2558,23 @@
           "targets": [
             "트랑"
           ],
-          "targetX": 4.02,
-          "targetY": 4.57,
-          "targetZ": 0.98,
-          "yaw": 145,
-          "pitch": 20,
-          "zoom": 1.14,
           "fov": 47,
-          "framing": "기숙사 책상 사선 미디엄"
+          "framing": "기숙사 책상 사선 미디엄",
+          "targetX": 3.89,
+          "targetY": 4.1,
+          "targetZ": 1.08,
+          "mode": "medium",
+          "yaw": -45,
+          "pitch": 12,
+          "span": 3.35
         },
         "actors": {
           "트랑": {
-            "y": 5.04,
+            "y": 4.24,
             "pose": "seated",
-            "activity": "sit"
+            "activity": "sit",
+            "x": 4.02,
+            "facing": -91
           }
         },
         "props": {
@@ -2653,14 +2589,15 @@
           "targets": [
             "트랑"
           ],
-          "targetX": 4.05,
-          "targetY": 5.03,
-          "targetZ": 1.1,
-          "yaw": 209,
-          "pitch": 9,
-          "zoom": 1.3,
-          "fov": 47,
-          "framing": "폰 셀카 정면 미디엄"
+          "fov": 94,
+          "framing": "폰 셀카 정면 미디엄",
+          "targetX": 4.02,
+          "targetY": 4.15,
+          "targetZ": 1.12,
+          "mode": "medium",
+          "yaw": -91,
+          "pitch": -3,
+          "span": 1.66
         },
         "actors": {
           "트랑": {
@@ -2671,7 +2608,13 @@
         "props": {
           "familyFrame": {
             "holder": "트랑",
-            "holderHeight": 1.12
+            "holderHeight": 1.04,
+            "hand": "left",
+            "sideOffset": 0.36,
+            "forwardOffset": 0.18
+          },
+          "selfiePhone": {
+            "visible": false
           }
         }
       },
@@ -2679,11 +2622,14 @@
         "n": 59,
         "camera": {
           "prop": "familyFrame",
-          "yaw": 209,
-          "pitch": 15,
-          "zoom": 1.99,
           "fov": 29,
-          "framing": "액자 가까이 인서트"
+          "framing": "액자 가까이 인서트",
+          "targetZ": 1.185,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": -90,
+          "pitch": 2,
+          "span": 1.02
         },
         "actors": {
           "트랑": {
@@ -2706,18 +2652,19 @@
           "targets": [
             "트랑"
           ],
-          "targetX": 3.89,
-          "targetY": 5.02,
-          "targetZ": 1.16,
-          "yaw": 209,
-          "pitch": 9,
-          "zoom": 1.39,
-          "fov": 47,
-          "framing": "액자와 얼굴 셀카 정면"
+          "fov": 94,
+          "framing": "액자와 얼굴 셀카 정면",
+          "targetX": 4.02,
+          "targetY": 4.15,
+          "targetZ": 1.12,
+          "mode": "medium",
+          "yaw": -91,
+          "pitch": -3,
+          "span": 1.66
         },
         "actors": {
           "트랑": {
-            "facing": -151,
+            "facing": -91,
             "activity": "speaking"
           }
         },
@@ -2734,14 +2681,15 @@
           "targets": [
             "트랑"
           ],
-          "targetX": 4.06,
-          "targetY": 5.02,
-          "targetZ": 1.24,
-          "yaw": 209,
-          "pitch": 11,
-          "zoom": 1.31,
-          "fov": 47,
-          "framing": "셀카 가까운 미디엄"
+          "fov": 94,
+          "framing": "셀카 가까운 미디엄",
+          "targetX": 4.02,
+          "targetY": 4.15,
+          "targetZ": 1.15,
+          "mode": "close",
+          "yaw": -91,
+          "pitch": -3,
+          "span": 1.46
         },
         "actors": {
           "트랑": {
@@ -2754,14 +2702,14 @@
         "n": 62,
         "camera": {
           "prop": "selfiePhone",
-          "targetX": 3.71,
-          "targetY": 4.18,
-          "targetZ": 0.98,
-          "yaw": 30,
-          "pitch": 34,
-          "zoom": 2.04,
           "fov": 29,
-          "framing": "정지 버튼 인서트"
+          "framing": "정지 버튼 인서트",
+          "targetZ": 1.04,
+          "overlay": true,
+          "mode": "insert",
+          "yaw": 89,
+          "pitch": 24,
+          "span": 0.83
         },
         "actors": {
           "트랑": {
@@ -2772,7 +2720,8 @@
         "props": {
           "selfiePhone": {
             "screen": "stopped",
-            "pointTarget": "정지 버튼"
+            "pointTarget": "정지 버튼",
+            "visible": true
           }
         },
         "blackout": true,

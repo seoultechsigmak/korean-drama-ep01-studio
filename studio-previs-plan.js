@@ -123,27 +123,63 @@
   const seat = (score,x,y,angle) => score.set.push(['chair',x,y,0,angle + 180]);
   function floorPlan(scene, names, entries) {
     const title = scene.title;
-    const classroom = /강의실|교실|열람실|세미나실/.test(title);
-    const table = /카페|식당|커피숍|구내식|회의실/.test(title);
-    const shop = /매장|상점|마트|가게|편의점/.test(title);
     const bench = /벤치/.test(title);
-    const outdoor = bench || /거리|캠퍼스|운동장|잔디|광장|호수|학교 앞|공원|정문|건물 앞|도서관 앞/.test(title);
-    const setting = classroom ? 'classroom' : table ? 'cafe' : shop ? 'store' : outdoor ? 'campus'
-      : /복도|통로/.test(title) ? 'hallway' : /밤|심야/.test(title) ? 'room-night' : 'room';
-    const setup = {classroom:'Student desks face the teaching area. Keep the side aisle clear for entrances.',
+    const pond = /붕어방|연못|호수/.test(title);
+    const room = /밤|심야|야간/.test(title) ? 'room-night' : 'room';
+    // A landmark in the heading need not be the actual set. In particular,
+    // 학교 앞 카페 is indoors while 생활관 앞 and 도서관 외부 are outdoors.
+    const setting = /복도|통로/.test(title) ? 'hallway' : /로비/.test(title) ? 'lobby' :
+      /카페|커피숍|회의실/.test(title) ? 'cafe' : /식당|구내식/.test(title) ? 'canteen' :
+      /매장|상점|마트|가게|편의점|올리브영/.test(title) ? 'store' :
+      /(?:기숙사|생활관)\s*(?:앞|외부|밖)/.test(title) ? 'dorm-front' :
+      /도서관\s*(?:앞|외부|밖)/.test(title) ? 'library-front' :
+      /도서관|열람실/.test(title) ? 'library' : /강의실|교실|세미나실/.test(title) ? 'classroom' :
+      /잔디밭|붕어방.*잔디/.test(title) ? 'lawn' : pond ? 'pond' : /운동장|축구장/.test(title) ? 'field' :
+      /생활관|침실|기숙사/.test(title) ? room :
+      bench||/거리|캠퍼스|잔디|광장|학교 앞|공원|정문|건물 앞|건물 밖/.test(title) ? 'campus' : room;
+    const dorm=setting.startsWith('room') && /생활관|침실|기숙사/.test(title);
+    const outdoor=['dorm-front','library-front','campus','pond','lawn','field'].includes(setting);
+    const classroom=setting==='classroom'||setting==='library';
+    const table=setting==='cafe'||setting==='canteen';
+    const shop=setting==='store';
+    const dormLayout='Balcony at the end of a narrow central aisle. Twin beds by the window, desks against both walls, bathroom door at right.';
+    const setup = {classroom:'Daylight windows behind the far seats, one shared table. Board on the short right wall. Preserve the side entrance.',
+      library:'Library stacks at left, long study desk by the windows and a separate desk on the right. Keep the same seats.',
+      canteen:'Long table with white chairs, red window wall behind and row of serving counters on the right.',
+      lawn:'Keep the open lawn clear, with trees and dark red sculptures at the edge.',
+      pond:'Maintain the shoreline behind the lawn and leave the footpath clear. Keep the water on the same side.',
+      field:'Keep the field and the direction of play fixed across angles.',
       cafe:'Keep the speakers at the same table, seated on their established sides. Preserve the aisle.',
       store:'Shoppers face the same counter, with the clerk on the far side.',
       campus:bench?'Keep the bench fixed and preserve the open path beside it.':'Hold the travel direction along the open path.',
       hallway:'Keep the doorway and the direction of travel consistent.'};
     const score = {setting,layout:setup[setting] || 'Keep the established geography and screen direction.',cast:Object.create(null),set:[],props:Object.create(null),beats:[]};
-    if (classroom) score.set.push(['board',5,0.15,0.8,0,3.8],['window',8.3,0.15,1]);
-    if (!outdoor) score.set.push(['door',1,0.16,0]);
-    if (shop) score.set.push(['counter',5,2.45,0],['shelf',7.2,0.2,0]);
-    if (bench) score.set.push(['bench',5,2.7,0,180,3.6]);
-    if (/생활관|침실|기숙사/.test(title)) score.set.push(['bed',8.5,1.9,0],['desk',5,0.7,0]);
+    // Reuse approved furniture only. A different script has its own props,
+    // actions, cast and timing, even when it takes place in the same room.
+    const first=root.StudioScores?.['2-1'], second=root.StudioScores?.['2-2'];
+    const template=dorm?first?.[0]:({
+      cafe:first?.[1],canteen:first?.[2],library:first?.[3],field:first?.[4],
+      classroom:second?.[0],pond:root.StudioPondSet&&{set:root.StudioPondSet,axisYaw:0},lawn:second?.[1],store:second?.[2]
+    })[setting];
+    if(template){
+      const fixtures=dorm&&root.StudioSetParts?.dorm||template.set;
+      score.set=fixtures.map(part=>[...part]);
+      score.axisYaw=template.axisYaw??template.beats.find(b=>b[0]==='wide')?.[3]?.yaw??0;
+      if(dorm)score.layout=dormLayout;
+    }else{
+      if(classroom)score.set.push(['board',5,0.15,0.8,0,3.8],['window',8.3,0.15,1]);
+      if(setting==='library-front'&&root.StudioSetParts?.libraryEntrance)
+        score.set.push(...root.StudioSetParts.libraryEntrance);
+      if(!outdoor)score.set.push(['door',setting==='hallway'?3.3:1,.16,0]);
+      if(shop)score.set.push(['counter',5,2.45,0],['shelf',7.2,0.2,0]);
+      if(dorm)score.set.push(['bed',8.5,1.9,0],['desk',5,0.7,0]);
+    }
+    if(bench)score.set.push(['bench',5,2.7,0,180,3.6]);
+    const chairs=score.set.filter(p=>p[0]==='chair');
+    if(table&&chairs.length>3)chairs.splice(3,0,...chairs.splice(0,1));
     let students = 0;
     const staff = n => /선생님|교수|강사|점원|직원|사장/.test(n);
-    const count = names.filter(n => !staff(n)).length;
+    const count = names.filter(n => !staff(n)||dorm).length;
     for (const name of names) {
       const first = entries.find(e => e.speakers.includes(name) || e.actions.some(a => a.names.includes(name)));
       const late = first && verbs.enter.test(first.cue);
@@ -152,11 +188,22 @@
       const offset = col-(Math.min(count-4*row,4)-1)/2;
       let x = 5 + offset * 1.32, y = 2.5 + row*1.7 + 0.18*Math.abs(offset), angle = -offset*35;
       let pose = 'standing';
-      if (staff(name)) {
-        x = shop ? 5.2 : 3.3; y = shop ? 1.65 : 0.92; angle = 13;
+      if (staff(name) && !dorm) {
+        if(template&&setting==='classroom')[x,y,angle]=[7.52,2.55,-77];
+        else if(template&&shop)[x,y,angle]=template.cast['점원']||[5.2,1.65,13];
+        else if(template&&table)[x,y,angle]=[3.38,4.87,155];
+        else {x=shop?5.2:3.3;y=shop?1.65:.92;angle=13;}
       } else {
         students++;
-        if (classroom) {
+        if(template && (classroom||table||dorm)){
+          const mark=chairs[i];
+          if(mark){
+            x=mark[1];y=mark[2];angle=turn(mark[4]??0,180);
+          }else{
+            x=clampX((dorm?4.6:3.35)+(i-chairs.length)%4*(dorm?.54:1.03));
+            y=dorm?1.95+Math.floor((i-chairs.length)/4)*.85:5.18;
+          }
+        } else if (classroom) {
           y = 2.95 + row*1.68; angle = 180;
           score.set.push(['desk',x,y-.68,0,0,1.29,.71]);
           seat(score,x,y,angle);
@@ -168,11 +215,48 @@
         } else if (bench) {
           y=2.7; angle=0; x=5+offset;
         } else if (shop) { y=3.6; angle=180; }
-        if ((classroom || table || bench || sitting) && !late && !/서 있|걸어|뛰어/.test(first?.cue)) pose='seated';
+        if ((classroom || table || bench || sitting) && !late && !/서 있|걸어|뛰어/.test(first?.cue)
+          && (!template || bench || chairs[i] || !classroom&&!table&&!dorm)) pose='seated';
       }
+      if(dorm&&template&&pose==='standing'){
+        x=4.48+(i%2)*1.04;
+        y=2.58+.38*(i%2)+Math.floor(i/2)*1.2;
+        angle=i%2?-53:53;
+      }
+      if(pond&&!bench&&sitting)pose='ground';
       score.cast[name]=[round(x),round(y),angle,pose,!late];
     }
+    if(dorm&&template){
+      score.deskSeats=new Map(names.slice(0,chairs.length).map((name,i)=>{
+        const [,x,y,,facing]=chairs[i];
+        return [name,[x,y,turn(facing??0,180)]];
+      }));
+    }
     return score;
+  }
+
+  // Find a real support surface in the current set for a prop put down.
+  // Work in furniture-local space so side desks and short ends also work.
+  function putDown(score,actor,cue,parked) {
+    const x=actor.x+.54*Math.sin(deg(actor.facing)),y=actor.y+.54*Math.cos(deg(actor.facing));
+    const floor=[round(x),round(y),.025];
+    if(/바닥|땅에|떨어|잔디/.test(cue))return floor;
+    let point=floor,best=1.35;
+    for(const [kind,cx,cy,z=0,facing=0,width=1.4,depth=.8,height=.78] of score.set){
+      if(!['desk','table','counter'].includes(kind))continue;
+      const c=Math.cos(deg(facing)),s=Math.sin(deg(facing));
+      const dx=actor.x-cx,dy=actor.y-cy;
+      const u=dx*c-dy*s,v=dx*s+dy*c;
+      for(const offset of [0,.28,-.28,.56,-.56]){
+        const a=bound(u+offset,-width/2+.18,width/2-.18);
+        const b=bound(v,-depth/2+.15,depth/2-.15);
+        const X=round(cx+a*c+b*s),Y=round(cy-a*s+b*c);
+        const busy=[...parked.values()].some(p=>Array.isArray(p)&&Math.hypot(p[0]-X,p[1]-Y)<.22);
+        const cost=Math.hypot(X-actor.x,Y-actor.y)+(busy?.33:0);
+        if(cost<best){point=[X,Y,round(z+height+.09)];best=cost;}
+      }
+    }
+    return point;
   }
 
   function autoScore(scene, shots, known) {
@@ -192,6 +276,10 @@
     for (const e of entries) e.actions=sourceAction(e.cue,names,e.lines);
     const score=floorPlan(scene,names,entries);
     const actors=new Map(names.map(n=>[n,at(...score.cast[n])]));
+    const seats=new Map(names.map(n=>[n,score.deskSeats?.get(n)||[...score.cast[n]]]));
+    const propMarks=new Map();
+    const door=score.set.find(p=>p[0]==='door');
+    const entryX=door?bound(door[1],.65,9.35):1, entryY=door?bound(door[2],.65,5.35):.65;
     let previous=[], lastMode='', held=0;
     for(const [i,e] of entries.entries()){
       const {cue,speakers,lines,actions}=e;
@@ -213,33 +301,54 @@
           const a=actors.get(n);
           if(!a)continue;
           const phrase=actions.find(v=>v.names.includes(n))?.cue || cue;
-          if(verbs.enter.test(phrase) && !a.visible){
-            score.cast[n]=[1,.65,15,'standing',false];
-            a.visible=true; a.pose='standing'; travelling=true;
-          }else if(verbs.exit.test(phrase)){
-            a.x=1;a.y=.65;a.visible=false;a.pose='standing';travelling=true;
+          const entering=verbs.enter.test(phrase)&&!a.visible;
+          const previousPose=a.pose;
+          let moving=entering;
+          if(entering){
+            score.cast[n]=[entryX,entryY,direction({x:entryX,y:entryY},a),'standing',false];
+            a.visible=true;a.pose='standing';
+          }
+          if(verbs.exit.test(phrase)){
+            a.x=entryX;a.y=entryY;a.visible=false;a.pose='standing';moving=true;
           }else if(verbs.sit.test(phrase)){
-            [a.x,a.y,a.facing]=score.cast[n]; a.pose='seated';
+            [a.x,a.y,a.facing]=seats.get(n);
+            a.pose=score.setting==='pond'&&!/벤치/.test(scene.title)?'ground':'seated';
           }else if(verbs.rise.test(phrase)){a.pose='standing';}
-          else if(verbs.walk.test(phrase)){
+          else if(!entering&&verbs.walk.test(phrase)){
             const dest=actors.get(action?.recipient);
             const dx=dest && !pair ? dest.x+(a.x<dest.x?-1:1)-a.x : /왼쪽/.test(phrase)?-1.45:1.45;
-            a.x=clampX(a.x+dx);a.pose='standing';travelling=true;a.facing=dx<0?-70:70;
+            a.x=clampX(a.x+dx);a.pose='standing';moving=true;a.facing=dx<0?-70:70;
           }
-          if(travelling || a.pose!==score.cast[n][3] || verbs.sit.test(phrase))move[n]=[a.x,a.y,a.facing,a.pose,a.visible];
-          if(travelling) act[n]='walk';
+          if(moving || a.pose!==previousPose || verbs.sit.test(phrase))move[n]=[a.x,a.y,a.facing,a.pose,a.visible];
+          if(moving){act[n]='walk';travelling=true;}
           else if(verbs.reach.test(phrase)||/보여|찾|뒤지/.test(phrase)) act[n]='reach';
           else if(reaction)act[n]='react';
           else if(verbs.gesture.test(phrase))act[n]='gesture';
         }
         for(const p of props){
           if(!score.props[p]) score.props[p]=[kinds[p] || 'item',false];
-          const owner=who || previous[0] || names[0];
+          const pattern=objects.find(([name])=>name===p)[1];
+          const action=actions.find(a=>pattern.test(a.cue));
+          const phrase=action?.cue||cue;
+          const owner=action?.names[0]||who||previous[0]||names[0];
           const actor=actors.get(owner);
-          if(!actor)continue;
-          if(verbs.release.test(cue))hand[p]=[actor.x,actor.y+(actor.facing===180?-.62:.62),.87];
-          else if(verbs.transfer.test(cue) && !/건네받|받아 들/.test(cue) && partner) hand[p]=partner;
-          else if(!/없|찾지 못/.test(cue)) hand[p]=owner;
+          if(!actor||/없|찾지 못/.test(phrase))continue;
+          const recipient=action?.recipient||partner;
+          if(verbs.release.test(phrase)){
+            propMarks.delete(p);
+            hand[p]=putDown(score,actor,phrase,propMarks);
+          }else if(verbs.transfer.test(phrase)){
+            const receiving=/건네받|받아 들/.test(phrase);
+            hand[p]=receiving?owner:recipient||owner;
+            if(!propMarks.has(p) && recipient && recipient!==owner){
+              opt.offeredBy??=Object.create(null);
+              opt.offeredBy[p]=receiving?recipient:owner;
+            }
+          }
+          else if(verbs.reach.test(phrase)||/집는|쥐|꺼낸|드는|받는|받고|받는다|마신|마시|들어올/.test(phrase))hand[p]=owner;
+          else if(!propMarks.has(p))hand[p]=putDown(score,actor,phrase,propMarks);
+          // Looking at an existing object does not transfer it to the viewer.
+          if(hand[p]!==undefined)propMarks.set(p,hand[p]);
           if(p==='우산' && /펴|펼|쓰고/.test(cue))state[p]='open';
         }
       }
@@ -257,15 +366,19 @@
       }else if(same && lastMode==='two' && held<2 && !travelling){mode='hold';}
       else if(subjects.length===2 && talking && !verbs.transfer.test(cue) && (held>=2 || /바라보|쳐다/.test(cue)))mode='ots';
       if(mode==='hold')held++;else {lastMode=mode;held=0;}
-      if(score.setting==='classroom' && ['wide','two','group'].includes(mode) &&
+      if(score.axisYaw!==undefined && mode==='wide'){
+        opt.yaw=score.axisYaw;
+        opt.pitch=score.setting.startsWith('room')?9:18;
+        if(!i)opt.span=score.setting.startsWith('room')?5.25:7.1;
+      }else if(score.axisYaw===undefined && score.setting==='classroom' && ['wide','two','group'].includes(mode) &&
           subjects.some(n=>actors.get(n)?.pose==='seated')){
         opt.yaw=mode==='wide'?153:169;
         opt.pitch=mode==='wide'?19:11;
       }
-      const direction=cue ? 'Action from the script (silent): “'+cue+'”.' :
+      const note=cue ? 'Action from the script (silent): “'+cue+'”.' :
         talking && partner ? talking+' addresses '+partner+'. Keep the listener’s reaction silent.' :
         'Keep the established eyelines and natural breathing.';
-      score.beats.push([mode,subjects,direction,opt]);
+      score.beats.push([mode,subjects,note,opt]);
       previous=subjects;
     }
     return score;
@@ -307,7 +420,7 @@
     }
     yaw=opt.yaw??yaw;
     const focus=mode==='ots'||mode==='medium'||mode==='close'?targets.slice(0,1):targets;
-    const pts=focus.flatMap(p=>p.fromVisible && !insert?[p,{x:p.fromX,y:p.fromY}]:[p]);
+    const pts=focus.flatMap(p=>p.fromVisible?[p,{x:p.fromX,y:p.fromY}]:[p]);
     const middle=(values,fallback)=>values.length?(Math.min(...values)+Math.max(...values))/2:fallback;
     let targetX=middle(pts.map(a=>a.x),5),targetY=middle(pts.map(a=>a.y),3);
     if(mode==='ots' && second){
@@ -317,7 +430,8 @@
     const faceHeights=focus.flatMap(a=>[eyeHeight(a.pose),eyeHeight(a.fromPose)]);
     const eye=middle(faceHeights,1.4);
     const drop={wide:.41,group:.27,two:.2,medium:.17,ots:.13,close:.047};
-    const targetZ=insert?insert.z+(insert.kind==='laptop'?.17:.065):eye-(drop[mode]||0);
+    const targetZ=insert?(insert.z+(insert.fromVisible?insert.fromZ:insert.z))/2+
+      (insert.kind==='laptop'?.17:insert.kind==='board'?.65:.065):eye-(drop[mode]||0);
     const projected=pts.map(p=>Math.abs(projectX(p,{targetX,targetY,yaw})));
     const margin=mode==='wide'?1.98:mode==='group'?1.55:1.24;
     const span=opt.span??(insert?width:Math.max(width,...projected.map(n=>n*2+margin)));
@@ -329,24 +443,192 @@
     };
   }
 
+  const turn = (to,from) => ((to-from+540)%360)-180;
+
+  // Same perspective as cameraView in the player. At any depth the available
+  // width is span minus the projected displacement towards the camera.
+  function optics(cam) {
+    const sx=Math.sin(deg(cam.yaw)), sy=Math.cos(deg(cam.yaw));
+    const sz=Math.sin(deg(cam.pitch)), cz=Math.cos(deg(cam.pitch));
+    const f=2*Math.tan(deg(cam.fov)/2);
+    return (x,y,z)=>{
+      const dx=x-cam.targetX, dy=y-cam.targetY, dz=z-cam.targetZ;
+      const path=dx*sx+dy*sy;
+      return {u:dx*sy-dy*sx, v:(dz*cz-path*sz)*16/9, near:f*(path*cz+dz*sz)};
+    };
+  }
+
+  // Keep a master eyeline for the scene. Pick coverage for each uninterrupted
+  // setup as a whole, including moves under a held camera. A close-up must
+  // also leave a legal route to the next setup on the same side of the line.
+  const markKey=p=>p.id+'@'+p.x+','+p.y;
+
+  function alignCameras(cuts,axisYaw,beats,orders=null) {
+    const shots=[],locked=new Set();
+    for(const [i,c] of cuts.entries()){
+      if(beats[i][3]?.lockYaw)locked.add(c);
+      if(!c.camera.held || !shots.length)shots.push([]);
+      shots.at(-1).push(c);
+    }
+    if(!shots.length)return;
+    const master=axisYaw??(shots.find(s=>s[0].camera.mode==='wide')||shots[0])[0].camera.yaw;
+    let previous=[];
+    for(const [index,shot] of shots.entries()){
+      const cam=shot[0].camera, {mode,subjectIds}=cam;
+      const portrait=['close','medium','ots'].includes(mode);
+      const marks=[];
+      const save=(cut,start)=>{
+        const points=[];
+        for (const [i,id] of subjectIds.entries()){
+          const item=cut.cast.find(a=>a.id===id)||cut.props.find(p=>p.id===id);
+          if(!item || !(start?item.fromVisible:item.visible))continue;
+          const {fromX,fromY,fromPose,fromZ}=item;
+          points.push({id,x:start?fromX:item.x,y:start?fromY:item.y,
+            z:item.name?eyeHeight(start?fromPose:item.pose):(start?fromZ:item.z),
+            actor:!!item.name,shoulder:i>0&&mode==='ots',facing:start?item.fromFacing:item.facing});
+        }
+        marks.push(points);
+      };
+      save(shot[0],true);
+      for(const cut of shot)save(cut,false);
+      const candidates=[];
+      const yaws=new Set([cam.yaw,master]);
+      const range=portrait?132:84;
+      for(let d=-range;d<=range;d+=6)yaws.add(round(turn(master+d,0)));
+      for(const yaw of yaws){
+        if(Math.abs(turn(yaw,master))>range && !(locked.has(shot[0])&&yaw===cam.yaw))continue;
+        const project=optics({...cam,yaw});
+        let span=cam.span;
+        const frames=marks.map(points=>points.map(p=>{
+          const {u,v,near}=project(p.x,p.y,p.z);
+          if(p.shoulder){
+            // The near actor's shoulder must actually touch the frame.
+            span=Math.max(span,Math.abs(u)/.49+near);
+          }else{
+            // Reserve headroom, feet on wides, and the full start/end of a
+            // prop transfer instead of cutting directly to the final mark.
+            const head=p.actor?.165:.075;
+            const top=project(p.x,p.y,p.z+head);
+            span=Math.max(span,(Math.abs(u)+head)/.45+near,Math.abs(top.v)/.455+top.near);
+            if(mode==='wide'||!p.actor){
+              const foot=project(p.x,p.y,p.actor?0:p.z-head);
+              span=Math.max(span,Math.abs(foot.v)/.46+foot.near);
+            }
+          }
+          return {...p,u,v,near};
+        }));
+        let loss=(turn(yaw,cam.yaw)/38)**2+((span-cam.span)/1.5)**2;
+        if(locked.has(shot[0])&&cam.yaw!==yaw)loss+=1e5;
+        if(mode==='insert')loss+=(turn(yaw,master)/36)**2;
+        if(mode==='wide')loss+=(turn(yaw,cam.yaw)/9)**2;
+        if(portrait)loss+=(Math.max(0,Math.abs(turn(yaw,master))-73)/13)**2;
+        for(const frame of frames){
+          for(const p of frame)p.screen=p.u/Math.max(.1,span-p.near);
+          const hero=frame[0];
+          if(portrait && hero?.actor && !hero.shoulder){
+            const off=Math.abs(turn(hero.facing,yaw));
+            // A turning head can enter from profile, but its reaction must
+            // resolve towards the lens by the end of a close-up.
+            loss+=(Math.max(0,off-72)/5)**2*(frame===frames.at(-1)?2:.3)/frames.length;
+            const gaze=Math.sin(deg(hero.facing-master)), view=Math.sin(deg(hero.facing-yaw));
+            if(Math.abs(gaze)>.32 && gaze*view<0)loss+=6/frames.length;
+          }
+          if(mode==='two'){
+            for(const p of frame)loss+=(Math.max(0,Math.abs(turn(p.facing,yaw))-99)/13)**2/frames.length;
+          }
+          for(const [j,p] of frame.entries())for(let k=0;k<j;k++){
+            const q=frame[k];
+            const across=projectX(p,{yaw:master,targetX:q.x,targetY:q.y});
+            const gap=p.screen-q.screen;
+            if(Math.abs(across)>.25 && across*gap<=0)loss+=12/frames.length;
+            if(orders && orders.get(markKey(p)+'|'+markKey(q))*gap<=0)loss+=220;
+            if(p.shoulder){
+              loss+=((Math.abs(gap)-.41)/.11)**2/frames.length;
+            }else{
+              const separation=Math.abs(gap)*Math.max(.1,span-Math.max(q.near,p.near));
+              loss+=(Math.max(0,.46-separation)/.09)**2/frames.length;
+            }
+          }
+        }
+        const start=frames[0],end=frames.at(-1);
+        let prior, best=index?Infinity:0;
+        for(const prev of previous){
+          const delta=Math.abs(turn(yaw,prev.yaw));
+          if(delta>86)continue;
+          let cost=prev.cost+(Math.max(0,delta-46)/21)**2;
+          if(cost>=best)continue;
+          // A shared pair must retain its actual projected left/right order,
+          // even when the two actors sit almost in line with the master.
+          for(const [j,p] of start.entries())for(let k=0;k<j;k++){
+            const q=start[k], a=prev.end.find(v=>v.id===p.id), b=prev.end.find(v=>v.id===q.id);
+            if(!a||!b||Math.hypot(p.x-a.x,p.y-a.y)>.1||Math.hypot(q.x-b.x,q.y-b.y)>.1)continue;
+            const old=a.screen-b.screen, next=p.screen-q.screen;
+            if(old*next<0 && Math.min(Math.abs(old),Math.abs(next))>.01)cost+=200;
+          }
+          if(cost<best){prior=prev;best=cost;}
+        }
+        candidates.push({yaw,span:Math.ceil(span*100)/100,frames,end,cost:loss+best,prior});
+      }
+      previous=candidates;
+    }
+    let chosen=previous.reduce((a,b)=>a.cost<=b.cost?a:b);
+    const path=[];
+    while(chosen){path.unshift(chosen);chosen=chosen.prior;}
+    if(!orders){
+      // Preserve established pairs through intervening inserts and singles.
+      // A new mark creates a new key, allowing an actor to cross in shot.
+      const seen=new Map(), established=new Map();
+      for(const angle of path)for(const frame of angle.frames){
+        for(const [j,p] of frame.entries())for(let k=0;k<j;k++){
+          const q=frame[k],gap=p.screen-q.screen;
+          if(Math.abs(gap)<.015)continue;
+          const forward=markKey(p)+'|'+markKey(q),back=markKey(q)+'|'+markKey(p);
+          if(!seen.has(forward)){seen.set(forward,gap);seen.set(back,-gap);}
+          else if(seen.get(forward)*gap<0){
+            established.set(forward,seen.get(forward));established.set(back,seen.get(back));
+          }
+        }
+      }
+      if(established.size)return alignCameras(cuts,axisYaw,beats,established);
+    }
+    for(const [i,angle] of path.entries()){
+      for(const c of shots[i])Object.assign(c.camera,{yaw:angle.yaw,span:angle.span});
+    }
+  }
+
   function setProp(prop,value,cast) {
     prop.visible=value!==false;
     prop.holderId=null;
     if(Array.isArray(value)) [prop.x,prop.y,prop.z=0]=value;
     if(typeof value==='string') prop.holderId=cast.find(a=>a.name===value)?.id??null;
   }
-  function follow(props,cast) {
+  function follow(props,cast,prior=[],before=[]) {
+    // Reserve surviving grips before allocating a newly picked up object.
+    // The order of props in a score must never cause a hand swap.
     const occupied=new Map();
-    for(const p of props){
+    for(const [i,p] of props.entries()){
+      if(!p.holderId || p.attachPoint || p.holderId!==prior[i]?.holderId)continue;
+      if(!occupied.has(p.holderId))occupied.set(p.holderId,new Set());
+      occupied.get(p.holderId).add(p.hand);
+    }
+    for(const [i,p] of props.entries()){
       const a=cast.find(a=>a.id===p.holderId);
       if(!a)continue;
+      const same=p.holderId===prior[i]?.holderId;
+      const prev=before.find(b=>b.id===a.id);
+      if(!p.attachPoint){
+        if(!occupied.has(a.id))occupied.set(a.id,new Set());
+        const hands=occupied.get(a.id);
+        if(!same)p.hand=hands.has('right')?'left':'right';
+        hands.add(p.hand);
+        // A glance changes the eyeline, not the location of a drink, bag
+        // or pencil. Travel, standing up or a scripted handoff moves it.
+        if(same && prev && prev.x===a.x && prev.y===a.y && prev.pose===a.pose)continue;
+      }
       const facing=deg(a.facing);
-      const slot=occupied.get(a.id)||0;
-      occupied.set(a.id,slot+1);
       const head=p.attachPoint==='head',back=p.attachPoint==='back';
-      const right=head||back?0:(slot%2?-.26:.26);
+      const right=head||back?0:(p.hand==='left'?-.26:.26);
       const forward=head?0:back?-.3:p.forwardOffset??.38;
-      p.hand=right<0?'left':'right';
       p.x=round(a.x+right*Math.cos(facing)+forward*Math.sin(facing));
       p.y=round(a.y-right*Math.sin(facing)+forward*Math.cos(facing));
       p.z=round(p.holderHeight??(eyeHeight(a.pose)+(head?.13:a.pose==='standing'?-.4:-.26))+(p.heightOffset||0));
@@ -377,7 +659,8 @@
     const actors=cut.cast.filter(a=>subjects.has(a.id) && (opening?a.fromVisible:a.visible));
     return actors.map(a=>{
       const pos=opening?{x:a.fromX,y:a.fromY}:a;
-      const side=projectX(pos,camera)/camera.span;
+      const point=optics(camera)(pos.x,pos.y,eyeHeight(opening?a.fromPose:a.pose));
+      const side=point.u/Math.max(.1,camera.span-point.near);
       const placement=side<-.085?'left':side>.085?'right':'centre';
       const posture=opening?a.fromPose:a.pose;
       return {side,text:a.name+' '+(posture==='ground'?'seated on the ground':posture)+' '+placement};
@@ -445,16 +728,24 @@
         if(p.holderId)acts.set(value,'reach');
       }
       for(const [key,value] of Object.entries(opt.state||{}))if(thing(key))thing(key).state=value;
-      follow(things,actors);
+      follow(things,actors,prior,before);
       const cast=actors.map((a,i)=>{
         const b=opt.jump?a:before[i];
         return {...a,fromX:b.x,fromY:b.y,fromPose:b.pose,fromFacing:b.facing,fromVisible:b.visible,
           activity:opt.act?.[a.name]||acts.get(a.name)||(speakers.includes(a.name)?'speaking':speakers.length?'listen':'idle')};
       });
       const props=things.map((p,i)=>{
-        const b=opt.jump?p:prior[i], start=b.visible?b:p;
-        return {...p,fromVisible:b.visible,fromState:b.state,fromHolderId:b.holderId,fromHand:b.hand,
-          fromX:start.x,fromY:start.y,fromZ:start.z,arcHeight:b.visible && b.holderId!==p.holderId?.085:0};
+        const b=opt.jump?p:prior[i];
+        const bag=!b.visible && p.visible && p.container && prior.find(x=>x.label===p.container&&x.visible);
+        const start=b.visible?b:bag?{...bag,z:bag.z+(bag.height??.384)-.06}:{...p};
+        const giver=opt.offeredBy?.[p.label];
+        if(giver && !b.visible){
+          setProp(start,giver,before);
+          follow([start],before);
+        }
+        return {...p,fromVisible:b.visible,fromState:b.state,fromHolderId:giver?start.holderId:b.holderId,
+          fromHand:giver?start.hand:b.hand,fromX:start.x,fromY:start.y,fromZ:start.z,fromFacing:start.facing??0,
+          arcHeight:(b.visible||giver) && start.holderId!==p.holderId?.085:0};
       });
       const camera=cameraFor(mode,subjects,cast,props,opt,last);
       last=camera;
@@ -466,10 +757,16 @@
         shot.conti.source_direction=shot.conti.content;
         shot.conti.content=shot.body=opt.directionKO;
       }
-      applyDirection(shot,cut,subjects);
-      cut.dialogue.forEach((l,i)=>{l.offScreen=!!lines[i].off_screen;});
       return cut;
     });
+    alignCameras(cuts,score.axisYaw,score.beats);
+    for(const [index,cut] of cuts.entries()){
+      const names=score.beats[index][1];
+      const subjects=Array.isArray(names)?names:names.trim().split(/\s+/).filter(Boolean);
+      const shot=shots[index];
+      applyDirection(shot,cut,subjects);
+      cut.dialogue.forEach((l,i)=>{l.offScreen=!!shot.conti.dialogue[i].off_screen;});
+    }
     return {scene:{...initial,id:scene.id,title:scene.title,authored,stage:{...stage,directed:true,setting:score.setting}},cuts};
   }
   function build(data) {
@@ -490,6 +787,6 @@
     }
     return {scenes,cuts};
   }
-  root.StudioPrevisPlan=Object.freeze({build});
+  root.StudioPrevisPlan=Object.freeze({build,timeline});
   if(typeof module==='object' && module.exports)module.exports=root.StudioPrevisPlan;
 })(globalThis);

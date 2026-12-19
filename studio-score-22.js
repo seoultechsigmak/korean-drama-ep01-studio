@@ -2,9 +2,16 @@
 // action. "hold" keeps the preceding composition through a change of speaker.
 (() => {
   const scores = globalThis.StudioScores ??= {};
+  const { panel, dorm, libraryEntrance } = globalThis.StudioSetParts;
+  // The pond boardwalk is a different location from the lawn in 2-2.
+  globalThis.StudioPondSet = Object.freeze([
+    panel(5, -.45, 0, 10, 1.77, .06, '#936149'),
+    ...Array.from({length: 9}, (_,i)=>panel(.2 + 1.2*i, .44, .06, .11, .12, .99, '#603c2d')),
+    ...[.3, .59, .89].map(z=>panel(5, .44, z, 9.65, .08, .06, '#774737'))
+  ]);
   const seat = (x, y, facing) => [x, y, facing, 'seated'];
   const absent = (x, y, facing) => [x, y, facing, 'standing', false];
-  const chairs = (xs, y, facing) => xs.map(x => ['chair', x, y, 0, facing]);
+  const chairs = (xs, y, facing) => xs.map(x => ['chair', x, y, 0, facing, .55, .52, .72, { color: '#364e6a' }]);
   const onDesk = (x, y) => [x, y, 0.87];
   const lift = (item, actor) => ({ hand: { [item]: actor }, act: { [actor]: 'reach' } });
   const give = (item, giver, receiver) => ({
@@ -21,10 +28,16 @@
         장홍: seat(3.07, 4.02, 154), '김 선생님': [7.52, 2.55, -77]
       },
       set: [
-        ['table', 4.48, 3, 0, 0, 4.42, 1.2],
+        ['table', 4.48, 3, 0, 0, 4.42, 1.2, .78, { color: '#dcb88b' }],
         ...chairs([4.1, 5.55], 1.98, 180), ...chairs([3.07, 4.42, 5.75], 4.02, 0),
         ['board', 8.55, 2.75, 0.86, 90, 3.88, 0.11, 1.45],
-        ['window', 3.18, 0.17, 0.92, 0, 2.77], ['window', 6.1, 0.17, 0.92, 0, 2.77],
+        panel(8.7, 3, 0, .17, 5.84, .81, '#bb9366'),
+        panel(8.64, 3, .81, .19, 5.84, .08, '#544737'),
+        ...[3.18, 6.1].flatMap(x=>[
+          ['window', x, .17, .92, 0, 2.77, .11, 1.61],
+          panel(x, .27, 1.63, 2.8, .05, .98, '#efe9db'),
+          panel(x, .27, 1.59, 2.8, .07, .04, '#aea189')
+        ]),
         ['door', 7.56, 5.86, 0, 0, 1.12]
       ],
       props: {
@@ -84,7 +97,7 @@
         ['hold', '루카스 트랑', '루카스 accepts the notebook from 트랑 with both hands.', give('공책', '트랑', '루카스')],
         // 43–52. A broken tip motivates the final change of eyeline.
         ['medium', '루카스', '루카스 lays the borrowed notebook flat and begins writing with the borrowed pencil.', { yaw: 143, pitch: 27, span: 2.35, hand: { 공책: onDesk(5.72, 3.3), 아델연필: '루카스' }, act: { 루카스: 'reach' }, look: { 루카스: 180 } }],
-        ['insert', '아델연필', 'Pressure bends the pencil against the notebook. Its graphite tip snaps and the stroke ends.', { yaw: 158, pitch: 56, span: 0.92, hand: { 아델연필: onDesk(5.75, 3.31) }, state: { 아델연필: 'broken' } }],
+        ['insert', '아델연필', 'Pressure bends the pencil against the notebook. Its graphite tip snaps and the stroke ends.', { yaw: 158, pitch: 56, span: 0.92, hand: { 아델연필: [5.75, 3.31, .943] }, state: { 아델연필: 'broken' } }],
         ['group', '루카스 나디아 트랑', 'Trace his new diagonal glance past 트랑 to 나디아 at the window side.', { yaw: 112, pitch: 19, span: 4.65, look: { 루카스: '나디아', 나디아: '루카스' } }],
         ['two', '루카스 나디아', 'Keep 루카스 and 나디아 on the new diagonal across the table as he asks.', { yaw: 131, pitch: 17, span: 4.1 }],
         ['medium', '나디아', '나디아 picks up the spare pencil from her notebook and shows it.', { ...lift('여분연필', '나디아'), yaw: 31, pitch: 16, look: { 나디아: '루카스' } }],
@@ -96,8 +109,8 @@
       ]
     },
     {
-      title: '잔디밭', setting: 'field',
-      layout: 'Lawn by the pond, timber rail and trees beyond the far edge. 준영 and 루카스 sit on the grass to the right. A path on the right admits the delivery scooter. The three friends arrive from screen left. After they settle, 트랑 is adjacent to 준영, 나디아 beside 트랑, 아델 across from 준영. Keep the shared food centered low.',
+      title: '잔디밭', setting: 'lawn',
+      layout: 'Open campus lawn with a dark russet sculpture at the tree line. Keep the grassy foreground free of railings and water. 준영 and 루카스 sit on the grass to the right. A path on the right admits the delivery scooter. The three friends arrive from screen left. After they settle, 트랑 is adjacent to 준영, 나디아 beside 트랑, 아델 across from 준영. Keep the shared food centered low.',
       cast: {
         트랑: [1.17, 2.4, 73], 나디아: [0.34, 3.54, 74], 아델: [2.17, 4.6, 72],
         루카스: [6.65, 2.86, -52, 'ground'], 준영: [5.44, 2.29, 30, 'ground'],
@@ -107,8 +120,10 @@
       props: {
         오토바이: ['scooter', false], 자장면: ['meal', false], 탕수육: ['meal', false],
         준영가방: ['bag', 4.99, 1.8, 0], 트랑가방: ['bag', '트랑', null, null, { holderHeight: 0.68 }],
-        젓가락: ['chopsticks', false], 나무젓가락: ['chopsticks', false],
-        숟가락: ['spoon', false], 생수병: ['bottle', false], 휴지: ['tissue', false]
+        젓가락: ['chopsticks', false, null, null, { container: '준영가방' }],
+        나무젓가락: ['chopsticks', false, null, null, { container: '준영가방' }],
+        숟가락: ['spoon', false, null, null, { container: '준영가방' }],
+        생수병: ['bottle', false], 휴지: ['tissue', false, null, null, { container: '트랑가방' }]
       },
       beats: [
         // 1–13. Looks travel from the arriving scooter to the two friends.
@@ -155,16 +170,21 @@
     },
     {
       title: '올리브영', setting: 'store',
-      layout: 'Bright cosmetics store. The tester mirror and lipstick stand are on the left. The eye pencils are one display to the right. A clear aisle connects both displays to the register at far right. The clerk is the single employee.',
+      layout: 'Bright cosmetics store with two parallel rows of white shelves on a pale grey floor. The tester mirror and lipstick stand are on the left. The eye pencils are one display to the right. A clear aisle connects both displays to the register at far right. The clerk is the single employee.',
       cast: { 트랑: [1.34, 4.01, 119], 아델: [2.87, 2.32, 146], 나디아: [4.69, 3.1, -110], 점원: [4.96, 2.05, -87] },
       set: [
-        ['counter', 3.36, 1.26, 0, 0, 4.92, 0.76, 0.82], ['mirror', 3.31, 1.44, 1.14, -18, 0.71, 0.09, 0.87],
-        ['shelf', 5.15, 0.31, 0, 0, 2.3], ['counter', 7.92, 2.03, 0, 0, 3.16, 0.76, 0.84]
+        // The tester ledge faces the sales aisle. Both display rows end at
+        // x=5.82, leaving a clear cross aisle to the checkout at x=7.92.
+        ['counter', 3.36, 1.26, 0, 0, 4.92, .76, .82, { color: '#e0e3e4' }],
+        ['mirror', 3.31, 1.44, 1.14, -18, .71, .09, .87],
+        ['shelf', 3.36, .31, 0, 0, 4.92, .48, 2.15, { color: '#fafbf9' }],
+        ['shelf', 3.36, 5.35, 0, 180, 4.92, .48, 1.5, { color: '#fafbf9' }],
+        ['counter', 7.92, 2.03, 0, 0, 3.16, .76, .84, { color: '#e0e3e4' }]
       ],
       props: {
         립스틱: ['lipstick', 2.78, 1.52, 0.91], 스펀지: ['sponge', 4.07, 1.5, 0.91],
         아이펜슬: ['pencil', 5.38, 1.48, 0.91], 나디아가방: ['bag', '나디아', null, null, { holderHeight: 0.68 }], 트랑가방: ['bag', '트랑', null, null, { holderHeight: 0.68 }],
-        지갑: ['wallet', false], 현금: ['cash', false]
+        지갑: ['wallet', false, null, null, { container: '트랑가방', height: .06 }], 현금: ['cash', false, null, null, { container: '지갑' }]
       },
       beats: [
         // 1–11. Mirror, reaction and intervention in the same aisle.
@@ -185,7 +205,7 @@
         ['group', '점원 나디아', 'The clerk points to the eye pencils one display to the right. 나디아 follows the direction of the hand.', { yaw: -15, pitch: 18, span: 4.45, act: { 점원: 'point' }, look: { 점원: 116, 나디아: 165 } }],
         ['medium', '나디아', '나디아 steps up to the display, selects one eye pencil and breaks into a broad smile.', { yaw: 74, pitch: 9, span: 3.48, move: { 나디아: [5.44, 2.36, 108] }, ...lift('아이펜슬', '나디아') }],
         ['close', '나디아', 'Catch the choice and the delighted smile together as she turns back to her friends.', { yaw: -62, pitch: 5, look: { 나디아: '아델' } }],
-        ['wide', '트랑 아델 나디아', 'Follow all three carrying their choices along the aisle to the register. Settle with 나디아 between 아델 and 트랑.', { yaw: -8, pitch: 17, span: 10.85, move: { 아델: [6.17, 3.27, 111], 나디아: [7.49, 2.98, -167], 트랑: [8.77, 4.19, -119], 점원: [4.09, 2.12, 157] }, act: { 트랑: 'walk', 나디아: 'walk', 아델: 'walk' } }],
+        ['wide', '트랑 아델 나디아', 'Follow all three carrying their choices along the aisle to the register. Settle with 나디아 between 아델 and 트랑.', { yaw: -8, pitch: 17, span: 10.85, move: { 아델: [6.17, 3.27, 111], 나디아: [7.49, 2.98, -167], 트랑: [8.77, 4.19, -119], 점원: [4.09, 1.95, 157] }, act: { 트랑: 'walk', 나디아: 'walk', 아델: 'walk' } }],
         // 18–28. The missing wallet is never shown. Only 트랑 finds one.
         ['insert', '나디아가방', 'At the register 나디아 opens her bag and searches through its contents for her wallet.', { yaw: 152, pitch: 48, span: 1.38, hand: { 나디아가방: [7.45, 2.17, 0.93], 아이펜슬: [7.08, 2.19, 0.93] }, act: { 나디아: 'reach' } }],
         ['close', '나디아', '나디아 stops searching. Her eyes lift from the bag, suddenly worried.', { yaw: -148, pitch: 6, act: { 나디아: 'react' }, look: { 나디아: -151 } }],
@@ -221,14 +241,14 @@
     },
     {
       title: '도서관 앞', setting: 'rain',
-      layout: 'Rain at dusk outside the library. 시우 stops just beyond the doors. 트랑 comes from behind, in a changed outfit with her bag. Establish her on screen left, 시우 on the right, then keep them side by side beneath one large umbrella.',
+      layout: 'Rain at dusk outside the library with white-framed sliding doors, green glass and planters on both sides. 시우 stops just beyond the doors. 트랑 comes from behind, in a changed outfit with her bag. Establish her on screen left, 시우 on the right, then keep them side by side beneath one large umbrella.',
       cast: {
         트랑: absent(4.62, 0.65, -16), 시우: [5.39, 0.75, 12],
         행인1: absent(1.55, 5.54, 91), 행인2: absent(9.24, 1.51, -87)
       },
-      set: [['door', 4.96, 0.12, 0, 0, 1.91], ['window', 2.71, 0.12, 0.76], ['window', 7.23, 0.12, 0.76]],
+      set: libraryEntrance,
       props: {
-        우산: ['umbrella', false, null, null, { forwardOffset: 0.14, holderHeight: 1.27 }],
+        우산: ['umbrella', false, null, null, { forwardOffset: 0.14, holderHeight: 1.27, container: '가방' }],
         가방: ['bag', false, null, null, { attachPoint: 'back' }]
       },
       beats: [
@@ -250,22 +270,33 @@
     {
       title: '에필로그', setting: 'room-night',
       layout: 'At night in the dorm, 트랑 sits at her desk, wet hair wrapped in a towel and wearing a shower robe. Her smartphone on the desk faces her in selfie mode. After the setup, keep its fixed lens as her direct eyeline, with her open bag within reach.',
-      cast: { 트랑: seat(5, 2.36, 0) },
-      set: [['desk', 5, 3.1, 0, 0, 2.41, 0.82], ['chair', 5, 2.36, 0, 180], ['bed', 7.63, 1.55, 0], ['window', 3.26, 0.18, 0.87]],
-      props: { 스마트폰: ['phone', 5, 3.46, 1.02], 가방: ['bag', ...onDesk(4.31, 3.13)], 공책: ['notebook', false], 필통: ['case', false], 지갑: ['wallet', false] },
+      cast: { 트랑: seat(4.02, 3.53, -90) },
+      set: dorm.map(part=>{
+        if (part[0] !== 'chair' || part[1] >= 5) return part;
+        const seatAtDesk = part.slice();
+        seatAtDesk[2] = 3.53;
+        return seatAtDesk;
+      }),
+      props: {
+        스마트폰: ['phone', 2.94, 3.53, .91, { facing: 90, upright: true }],
+        가방: ['bag', ...onDesk(3.45, 3.07)],
+        공책: ['notebook', false, null, null, { container: '가방' }],
+        필통: ['case', false, null, null, { container: '가방' }],
+        지갑: ['wallet', false, null, null, { container: '가방' }]
+      },
       beats: [
-        ['medium', '트랑', 'From beside the desk, see seated 트랑 switch her phone to selfie mode.', { yaw: -52, pitch: 19, span: 2.95, act: { 트랑: 'reach' } }],
-        ['medium', '트랑', 'Take the fixed phone view. Include the towel wrapped around her wet hair, robe and desk edge.', { yaw: 0, pitch: 2, span: 2.17, targetZ: 1.12, hand: { 스마트폰: false } }],
+        ['medium', '트랑', 'From beside the desk, see seated 트랑 switch her phone to selfie mode.', { yaw: -38, pitch: 19, span: 2.95, act: { 트랑: 'reach' } }],
+        ['medium', '트랑', 'Take the fixed phone view. Include the towel wrapped around her wet hair, robe and desk edge.', { yaw: -90, lockYaw: true, pitch: 2, fov: 88, span: 2.08, targetZ: 1.12, hand: { 스마트폰: false } }],
         ['hold', '트랑', '트랑 waves directly to the lens.', { act: { 트랑: 'wave' } }],
         ['hold', '트랑', 'She greets her viewers with warm eye contact.'],
         ['hold', '트랑', 'She introduces the bag segment, tipping her gaze toward the desk.'],
-        ['hold', '트랑', '트랑 opens the bag and starts unpacking one object at a time.', { act: { 트랑: 'reach' }, look: { 트랑: -27 }, state: { 가방: 'open' } }],
-        ['hold', '트랑', 'She indicates the open bag in the corner of frame and looks back into the lens.', { act: { 트랑: 'point' }, look: { 트랑: 0 } }],
+        ['hold', '트랑', '트랑 opens the bag and starts unpacking one object at a time.', { act: { 트랑: 'reach' }, look: { 트랑: -117 }, state: { 가방: 'open' } }],
+        ['hold', '트랑', 'She indicates the open bag in the corner of frame and looks back into the lens.', { act: { 트랑: 'point' }, look: { 트랑: -90 } }],
         ['hold', '트랑', 'She takes out her notebook and presents it below her chin.', lift('공책', '트랑')],
-        ['hold', '트랑', 'She sets down the notebook and shows her pencil case in the same spot.', { hand: { 공책: onDesk(5.73, 3.17), 필통: '트랑' } }],
-        ['hold', '트랑', 'She lowers the pencil case and lifts her wallet into view.', { hand: { 필통: onDesk(5.56, 2.88), 지갑: '트랑' } }],
-        ['hold', '트랑', 'She sets down the wallet and feels inside the bag. Pause at the empty space where the umbrella would be.', { hand: { 지갑: onDesk(5.29, 3.04) }, act: { 트랑: 'reach' }, look: { 트랑: -32 } }],
-        ['hold', '트랑', 'She looks straight into the phone again and gives one playful wink.', { look: { 트랑: 0 }, act: { 트랑: 'wink' } }],
+        ['hold', '트랑', 'She sets down the notebook and shows her pencil case in the same spot.', { hand: { 공책: onDesk(3.19, 4.26), 필통: '트랑' } }],
+        ['hold', '트랑', 'She lowers the pencil case and lifts her wallet into view.', { hand: { 필통: onDesk(3.44, 4.09), 지갑: '트랑' } }],
+        ['hold', '트랑', 'She sets down the wallet and feels inside the bag. Pause at the empty space where the umbrella would be.', { hand: { 지갑: onDesk(3.28, 3.82) }, act: { 트랑: 'reach' }, look: { 트랑: -122 } }],
+        ['hold', '트랑', 'She looks straight into the phone again and gives one playful wink.', { look: { 트랑: -90 }, act: { 트랑: 'wink' } }],
         ['hold', '트랑', 'Keep the lens fixed on her farewell and small smile.'],
         ['hold', '트랑', 'Her finger reaches for Stop. Keep the selfie framing for the final reaction.', { act: { 트랑: 'reach' }, blackout: true }]
       ]

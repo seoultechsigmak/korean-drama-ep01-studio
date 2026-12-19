@@ -13,6 +13,14 @@
     };
 
     function cameraView(camera, stage, progress, screen) {
+        if (camera.path) {
+            const frames=camera.path;
+            const end=frames.findIndex(frame=>frame[0]>=progress);
+            const i=end<0?frames.length-1:Math.max(1,end), a=frames[i-1], b=frames[i];
+            const t=smooth(clamp((progress-a[0])/(b[0]-a[0]),0,1));
+            const [,targetX,targetY,targetZ,yaw,pitch,distance,fov]=a.map((n,k)=>mix(n,b[k],t));
+            camera={...camera,targetX,targetY,targetZ,yaw,pitch,distance,fov};
+        }
         const framing = String(camera.framing || "");
         const insert = camera.mode === "insert" || /insert|인서트/i.test(framing);
         const close = /close|detail|클로즈|가까운/i.test(framing);
@@ -107,69 +115,6 @@
             a = b;
         }
         return result;
-    }
-
-    function drawLocation(ctx, view, stage, screen) {
-        const { project, eye } = view;
-        const { width, depth, setting } = stage;
-        const outdoor = /^(campus|field|rain|park|street)$/.test(setting);
-        const wet = setting === "rain" || stage.rain;
-        const warm = /^(cafe|room|store|restaurant)$/.test(setting);
-        const night = setting === "room-night";
-        const wall = night ? "#788ba2" : warm ? "#efe2d0" : "#e8eee9";
-        const trim = warm ? "#b79a80" : "#90a7a6";
-        const ground = night ? "#727e90" : wet ? "#a1b1bb" : setting === "field" ? "#a6bf8e" :
-            outdoor ? "#c8cabb" : warm ? "#d7c2aa" : "#c9d5d3";
-        const gradient = ctx.createLinearGradient(0, 0, 0, screen.height);
-        gradient.addColorStop(0, wet ? "#839cae" : outdoor ? "#b0d6e5" : wall);
-        gradient.addColorStop(0.72, wet ? "#c2cfd4" : outdoor ? "#f3f4e5" : "#fffaf1");
-        gradient.addColorStop(1, ground);
-        ctx.fillStyle = gradient;
-        ctx.fillRect(0, 0, screen.width, screen.height);
-        const panel = (a, b, z, top, fill) => polygon(ctx, clipNear([project(...a, z),
-            project(...b, z), project(...b, top), project(...a, top)], screen), fill);
-        const floor = (left, front, right, back, fill) => polygon(ctx, clipNear([project(left, front, 0),
-            project(right, front, 0), project(right, back, 0), project(left, back, 0)], screen), fill);
-        floor(-14, -14, width + 14, depth + 14, ground);
-        for (let x = -2; x < width + 2; x++) floor(x, -3, x + 0.012, depth + 3, "#21343b12");
-        for (let y = -2; y < depth + 2; y++) floor(-3, y, width + 3, y + 0.012, "#21343b12");
-        const backdrop = (a, b, length, side) => {
-            const p = (t) => [mix(a[0], b[0], t / length), mix(a[1], b[1], t / length)];
-            const strip = (x1, x2, z, top, color) => panel(p(x1), p(x2), z, top, color);
-            if (outdoor) {
-                for (let i = 0; i < length; i++) {
-                    const h = 1.9 + Math.sin(i * 4.12) * 0.7;
-                    strip(i, i + 0.94, 0, h, wet ? "#8a9caa" : "#acc8be");
-                    strip(i + 0.1, i + 0.83, 0, 0.9, wet ? "#7b919e" : "#93b0a2");
-                    strip(i + 0.2, i + 0.35, 0, 1.4, "#7d8177");
-                    strip(i - 0.06, i + 0.72, 1.16, 1.6 + h * 0.4, wet ? "#6a8983" : "#7ba38f");
-                }
-                strip(0, length, 0, 0.42, wet ? "#617e7b" : "#75977c");
-                return;
-            }
-            panel(a, b, 0, 4.5, side ? (night ? "#667c95" : warm ? "#e3d3c0" : "#dce6e4") : wall);
-            strip(0, length, 0, 0.82, night ? "#627489" : warm ? "#d6c2ac" : "#c9d9d5");
-            strip(0, length, 0, 0.12, trim);
-            strip(0, length, 0.8, 0.87, trim);
-            strip(0, length, 2.95, 3.06, trim);
-            if ((side || setting === "hallway") && !night) {
-                for (let x = 0.45; x + 1.26 < length; x += 1.56) {
-                    strip(x, x + 1.26, 1, 2.65, "#faf9f0");
-                    for (const offset of [0.05, 0.65]) {
-                        strip(x + offset, x + offset + 0.56, 1.06, 2.6, "#bddae2");
-                        strip(x + offset, x + offset + 0.56, 1.06, 1.55, "#aecbbf");
-                    }
-                    strip(x - 0.04, x + 1.3, 0.95, 1, trim);
-                }
-            } else {
-                for (let x = 0.5; x < length; x += 1.5) strip(x, x + 0.018, 0.12, 0.8, trim);
-            }
-        };
-        // A cutaway set: omit the camera-side walls.
-        const y = eye.y >= depth / 2 ? -0.4 : depth + 0.4;
-        const x = eye.x >= width / 2 ? -0.4 : width + 0.4;
-        backdrop([-0.4, y], [width + 0.4, y], width + 0.8, false);
-        backdrop([x, -0.4], [x, depth + 0.4], depth + 0.8, true);
     }
 
     function drawStage(ctx, view, stage, screen) {
@@ -320,9 +265,10 @@
         const bend = /bend|stoop|pick|숙이/i.test(activity)
             ? Math.sin(Math.PI * time) * clamp(finite(actor.bend, 0.5), 0.15, 0.67) : 0;
         const phase = time * Math.max(finite(cut.duration, 2), 0.36) * Math.PI * (walk ? 3.4 : 2.5);
-        const gait = walk ? Math.sin(phase) * 0.16 : 0;
+        const envelope = smooth(Math.min(1,time*9,(1-time)*9));
+        const gait = walk ? Math.sin(phase) * 0.16 * envelope : 0;
         const hand = action ? Math.sin(Math.PI * time) * (wave ? 0.45 + 0.12 * Math.sin(phase) : 0.19 + 0.1 * Math.sin(phase)) : 0;
-        const bob = (walk ? Math.abs(Math.sin(phase)) * 0.055 : Math.sin(phase * 0.33) * 0.014) - bend;
+        const bob = (walk ? Math.abs(Math.sin(phase)) * 0.055 : Math.sin(phase * 0.33) * 0.014) * envelope - bend;
         const move = walk ? time : smooth(time);
         const defaultFacing = walk && distance > 0.12 ? Math.atan2(x - startX, y - startY) : 0;
         const endFacing = Number.isFinite(actor.facing) ? radians(actor.facing) : defaultFacing;
@@ -503,7 +449,8 @@
         const start = previous ? holderPosition(previous, prop.fromHand || prop.hand)
             : { x: finite(prop.fromX, toX), y: finite(prop.fromY, toY), z: finite(prop.fromZ, z), facing: radians(finite(prop.fromFacing, finite(prop.facing, 0))) };
         const end = holder ? holderPosition(holder, prop.hand) : { x: toX, y: toY, z, facing };
-        const amount = smooth(timed(prop, progress));
+        const pickup = directed && prop.holderId && !prop.fromHolderId && start.z < .1 && end.z > .7;
+        const amount = smooth(pickup ? clamp((progress-.34)/.62,0,1) : timed(prop,progress));
         return {
             x: mix(start.x, end.x, amount),
             y: mix(start.y, end.y, amount),
@@ -522,7 +469,7 @@
         }
     }
 
-    function setPiece(part, kind, prop, width, height) {
+    function setPiece(part, kind, prop, width, height, view) {
         const w = prop.width, h = prop.height;
         const trim = "#e6e4dc", steel = "#627682";
         switch (kind) {
@@ -533,15 +480,36 @@
             part(0, 0, 0, width, 0.09, height, trim);
             for (const side of [-1, 1]) {
                 part(0, 0.049 * side, 0.045, width - 0.09, 0.014, height - 0.09,
-                    kind === "board" ? "#3f665f" : "#b3d6e4");
+                    kind === "board" ? "#f8f8f5" : view.night ? "#344660" : "#bad9e6");
             }
             if (kind === "board") {
                 part(0, 0, 0, width + 0.04, 0.22, 0.045, steel);
                 part(-0.31, 0.078, 0.046, 0.15, 0.04, 0.047, "#f9b46c");
             } else if (kind === "window") {
                 part(0, 0, 0, 0.045, 0.12, height, trim);
-                part(0, 0, height * 0.65, width, 0.12, 0.045, trim);
+                for (const side of [-1,1]) {
+                    const sill = view.site === 'dorm' ? .12 : .25;
+                    part(0, .065*side, .05, width-.12, .009, height*sill, view.night?'#1c2c44':'#a1bd9b');
+                    part(0, .075*side, height*sill+.05,width-.04,.024,.022,trim);
+                    if (view.site === 'cafe') for(let z=.11;z<height;z+=.115)
+                        part(0,.086*side,z,width-.06,.013,.026,'#9da6a4');
+                }
+                if (view.site !== 'dorm') part(0, 0, height * 0.65, width, 0.16, 0.045, trim);
+                part(0,0,0,.049,.18,height,trim);
+                if (width>2.4) for (const side of [-1,1]) part(side*width*.25,0,0,.037,.18,height,trim);
             }
+            break;
+        case "glass-entry":
+            part(0,0,0,width,.12,height,view.night?'#345561':'#4b7d87');
+            for (const s of [-1,1]) {
+                for(let i=-2;i<=2;i++)part(i*width*.245,s*.077,0,.055,.034,height,'#a7b7b7');
+                for(const z of [.12,.88,height-.48,height-.09])part(0,s*.078,z,width,.034,.046,'#c1caca');
+                for(let i of [-1,1])part(i*.12,s*.115,.93,.037,.072,.55,'#e5e6d8');
+            }
+            break;
+        case "lectern":
+            part(0,0,0,width*.86,prop.depth||.52,h||1.08,"#bb885e");
+            part(0,0,h||1.08,width+.08,.67,.065,"#704838");
             break;
         case "door":
             part(0, 0, 0, width, 0.1, height, "#af9476");
@@ -553,10 +521,10 @@
             part(width * 0.34, 0, height * 0.44, 0.11, 0.26, 0.045, steel);
             break;
         case "shelf":
-            for (const s of [-1, 1]) part(s * (w || 1.8) * 0.5, 0, 0, 0.065, 0.48, h || 2, steel);
+            for (const s of [-1, 1]) part(s * (w || 1.8) * 0.5, 0, 0, 0.065, 0.48, h || 2, prop.color || steel);
             for (let i = 0; i < 5; i++) {
                 const z = i * (h || 2) / 5;
-                part(0, 0, z, w || 1.8, 0.45, 0.06, trim);
+                part(0, 0, z, w || 1.8, 0.45, 0.06, prop.color || trim);
                 for (let n = -3; n <= 3; n++) {
                     part(n * (w || 1.8) / 7.2, 0, z + 0.06, (w || 1.8) / 8.1, 0.28,
                         0.18 + ((n + i + 3) % 3) * 0.034, ["#b85b49", "#b0b77d", "#e9b974", "#7da6ba"][(n + i + 3) % 4]);
@@ -564,7 +532,7 @@
             }
             break;
         case "counter":
-            part(0, 0, 0, w || 2.5, prop.depth || 0.76, h || 0.9, "#a88b74");
+            part(0, 0, 0, w || 2.5, prop.depth || 0.76, h || 0.9, prop.color || "#a88b74");
             part(0, 0, h || 0.9, (w || 2.5) + 0.09, (prop.depth || 0.76) + 0.09, 0.064, trim);
             break;
         default: return false;
@@ -577,6 +545,31 @@
         const color = (fallback) => prop.color || fallback;
         const state = progress < finite(prop.stateAt, 0.5) ? prop.fromState : prop.state;
         switch (kind) {
+        case "frame":
+        case "family-frame":
+        case "photo":
+        case "magazine": {
+            const w=prop.width||.31,h=prop.height||(kind==='magazine'?.39:.24);
+            part(0,0,0,w,.045,h,kind==='magazine'?'#637997':'#976a49');
+            for(const s of [-1,1]){
+                part(0,.024*s,.02,w-.036,.008,h-.04,'#f9e9c9');
+                for(const i of [-1,0,1]){
+                    part(i*w*.26,.032*s,.038,w*.21,.009,h*.31,['#8caacf','#799270','#cd835e'][1+i]);
+                    part(i*w*.26,.032*s,h*.46,w*.15,.009,h*.18,'#d8a27a');
+                }
+            }
+            break;
+        }
+        case "guitar":
+            part(0,0,-.27,.39,.13,.36,"#a46a36");
+            part(0,0,.08,.28,.13,.16,"#b68043");
+            part(0,0,.2,.068,.061,.55,"#6a4832");
+            part(0,0,.74,.092,.074,.11,"#7a513d");
+            for (const s of [-1,1]) {
+                part(0,s*.067,.015,.105,.013,.104,"#382e29");
+                part(0,s*.079,-.14,.114,.013,.028,"#48302b");
+            }
+            break;
         case "pencil":
         case "pen":
             part(0, 0, 0, 0.255, 0.024, 0.024, color(kind === "pencil" ? "#edaf32" : "#2652a7"));
@@ -640,6 +633,16 @@
             break;
         case "phone":
         case "smartphone":
+            if (!prop.holderId && !prop.fromHolderId && prop.z < .98 && !prop.screen && !prop.upright) {
+                part(0,0,0,.15,.253,.022,dark);
+                part(0,0,.022,.132,.224,.004,'#5f7989');
+                break;
+            }
+            if (!prop.holderId && !prop.fromHolderId && prop.z>1 && prop.z<1.17) {
+                part(0,0,-.17,.031,.031,.2,dark);
+                part(0,0,-.17,.185,.147,.02,dark);
+            }
+            // Upright phone and dressing mirror share a thin frame.
         case "mirror":
             part(0, 0, 0, 0.153, 0.035, 0.252, color(kind === "mirror" ? "#d8999d" : dark));
             part(0, 0.018, 0.021, 0.129, 0.006, 0.214, kind === "mirror" ? "#bcdfed" : "#70aacf");
@@ -723,14 +726,17 @@
         const width = clamp(finite(prop.width, finite(prop.size, defaults[0])), 0.035, 10);
         const depth = clamp(finite(prop.depth, finite(prop.size, defaults[1])), 0.035, 10);
         const height = clamp(finite(prop.height, defaults[2]), 0.04, 3);
-        const color = prop.color || defaults[3];
-        if (!view.directed || z < 0.12) shadow(ctx, view.project, x, y, Math.min(1.15, width * 0.62), 0.15);
+        const chairs = {dorm:'#354050',classroom:'#304764',cafe:'#bf956c',canteen:'#f5f2ed',library:'#8ba6a3'};
+        const wood = {dorm:'#daba8e',classroom:'#d5af7b',cafe:'#dfbe88',canteen:'#ead1aa',library:'#e6e4de'};
+        const color = prop.color || (kind==='chair' ? chairs[view.site] :
+            /^(desk|table)$/.test(kind) ? wood[view.site] : null) || defaults[3];
+        if (!view.directed || (z < 0.12 && kind !== 'panel')) shadow(ctx, view.project, x, y, Math.min(1.15, width * 0.62), 0.15);
         const part = (right, forward, bottom, w, d, h, fill = color) => {
             box(queue, view, x + right * Math.cos(facing) + forward * Math.sin(facing),
                 y + forward * Math.cos(facing) - right * Math.sin(facing), z + bottom, w, d, h, facing, fill);
         };
         if (view.directed) {
-            if (setPiece(part, kind, prop, width, height) || handheld(part, kind, prop, progress)) return;
+            if (setPiece(part, kind, prop, width, height, view) || handheld(part, kind, prop, progress)) return;
             if (kind === "umbrella") {
                 const isOpen = state => Number(/^(open|열림|펼침)$/i.test(state));
                 const open = mix(isOpen(prop.fromState), isOpen(prop.state), smooth(clamp((progress - 0.14) * 2, 0, 1)));
@@ -746,18 +752,48 @@
                 return;
             }
         }
+        if (kind === 'bench' && view.site==='field') {
+            // Fixed green dugout on the track side. Open sightlines from the pitch.
+            const span=5.64;
+            part(0,0,.23,span,.12,.091,'#485458');
+            for (let i=-5;i<=5;i++) {
+                part(i*.51,0,.43,.483,.51,.12,'#d58135');
+                part(i*.51,.255,.53,.483,.072,.34,'#c16d32');
+            }
+            for(let x of [-2.78,-1.39,0,1.39,2.78]) {
+                part(x,.27,0,.052,.065,.48,'#586562');
+                if(view.eye.y < y+.42)
+                    part(x,.59,0,.044,.054,2.31,'#617574');
+                part(x,-.04,2.29,.046,1.39,.052,'#526967');
+            }
+            part(0,-.04,2.35,span,1.42,.048,'#479781');
+            part(0,-.74,2.26,span,.052,.1,'#445e55');
+            if(view.eye.y < y+.42) {
+                part(0,.65,.27,span,.06,2.07,'#66ad9a');
+                part(0,.59,1.65,span,.055,.042,'#577b73');
+            }
+            return;
+        }
         if (/^(?:bench|table|desk|chair)$/.test(kind)) {
             const seat = kind === "chair" ? height * 0.61 : height;
+            const legs = view.site === 'canteen' ? '#ded7cd' : view.site === 'cafe' ? '#967551' : '#515860';
             for (const side of [-1, 1]) {
-                part(side * width * 0.38, -depth * 0.31, 0, 0.1, 0.1, seat, "#565653");
-                part(side * width * 0.38, depth * 0.31, 0, 0.1, 0.1, seat, "#565653");
+                part(side * width * 0.38, -depth * 0.31, 0, .062, .062, seat, legs);
+                part(side * width * 0.38, depth * 0.31, 0, .062, .062, seat, legs);
             }
             part(0, 0, seat, width, depth, 0.09);
-            if (kind === "bench" || kind === "chair") part(0, depth * 0.37, seat + 0.09, width, 0.09, 0.28);
+            if (kind === "chair" || kind === "bench") {
+                for(const s of [-1,1]) part(s*width*.39,depth*.37,seat+.08,.036,.042,.32,legs);
+                part(0,depth*.37,seat+.18,width,.072,kind==='chair'?.27:.19);
+            } else {
+                part(0,0,seat-.064,width*.95,depth*.94,.064,view.site==='classroom'?'#553a2c':legs);
+            }
         } else if (kind === "bed") {
             part(0, 0, 0, width, depth, height * 0.51, "#7f705f");
             part(0, 0, height * 0.51, width, depth, height * 0.49);
             part(0, depth * 0.31, height, width * 0.72, depth * 0.22, 0.12, "#e5e5db");
+            part(0, -depth*.21,height,width+.016,depth*.56,.054,"#98afca");
+            part(0, depth*.08,height,width+.016,.13,.075,"#b5c9dd");
         } else if (/^(?:parcel|package)$/.test(kind) &&
             (progress < finite(prop.stateAt, 0.5) ? prop.fromState : prop.state) === "열림") {
             part(0, 0, 0, width, depth, height * 0.56, "#846748");
@@ -794,13 +830,13 @@
         const height = width * (isPhone ? 1.27 : 0.54);
         const left = clamp(point.x - width / 2, 10, screen.width - width - 10);
         const top = clamp(point.y - height / 2, 8, screen.height - height - 8);
-        ctx.fillStyle = isPhone ? "#243243" : kind === "board" ? "#354c41" : "#8d7259";
+        ctx.fillStyle = isPhone ? "#243243" : kind === "board" ? "#757778" : "#8d7259";
         ctx.fillRect(left, top, width, height);
-        ctx.fillStyle = kind === "board" ? "#465f51" : isPhone ? "#e8edf2" : "#ebe1ce";
+        ctx.fillStyle = kind === "board" ? "#faf9f5" : isPhone ? "#e8edf2" : "#ebe1ce";
         ctx.fillRect(left + width * 0.035, top + height * 0.055, width * 0.93, height * 0.89);
         const center = left + width / 2;
         const print = (value, y, size) => {
-            ctx.fillStyle = kind === "board" ? "#f1f3dc" : "#283145";
+            ctx.fillStyle = "#283145";
             ctx.font = "650 " + Math.round(size) + "px Studio, sans-serif";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
@@ -925,15 +961,28 @@
         const rainOn = cut.rain ?? (stage.setting === "rain" || stage.rain);
         const hands = new Map();
         const chairs = placed.filter(({ prop }) => prop.kind === "chair");
-        drawLocation(ctx, view, { ...stage, rain: rainOn }, screen);
+        view.site = stage.site;
+        view.night = stage.setting === "room-night";
+        window.StudioLocations.draw(ctx, view, { ...stage, rain: rainOn }, screen, polygon, clipNear);
         for (const { prop, pose } of placed) {
+            if (camera.device && prop.label===camera.device) continue;
             const point = view.project(pose.x, pose.y, pose.z);
             // Cut away the near wall so the camera can face in either direction.
-            if (/^(board|door|window|shelf|counter|mirror)$/.test(prop.kind) &&
-                !targets.has(prop.id) && point.depth < view.distance - 0.38) continue;
-            if (prop.holderId && /^(pencil|pen)$/.test(prop.kind)) {
-                // Lay the pencil along the grip, pointing toward the recipient.
-                pose.facing -= Math.PI / 2;
+            if ((prop.cutaway || /^(board|door|glass-entry|window|shelf|mirror)$/.test(prop.kind)) &&
+                !targets.has(prop.id) && point.depth < view.distance - 0.38) {
+                // Remove only a wall between the lens and its subject. Side
+                // panels must stay in the shot while the camera pans.
+                const extent = Math.abs(Math.cos(pose.facing)) * (prop.width || 1) +
+                    Math.abs(Math.sin(pose.facing)) * (prop.depth || .12);
+                const across = Math.abs(Math.sin(pose.facing)) * (prop.width || 1) +
+                    Math.abs(Math.cos(pose.facing)) * (prop.depth || .12);
+                const axis = extent > across ? 'y' : 'x';
+                const target = axis === 'x' ? camera.targetX : camera.targetY;
+                if ((view.eye[axis] - pose[axis]) * (target - pose[axis]) < 0) continue;
+            }
+            if (/^(pencil|pen)$/.test(prop.kind)) {
+                const grip = mix(Number(!!prop.fromHolderId), Number(!!prop.holderId), smooth(timed(prop,progress)));
+                pose.facing -= Math.PI * .5 * grip;
             }
             if (prop.holderId && prop.kind === "shopping") {
                 const h = poses.get(prop.holderId);
@@ -966,8 +1015,10 @@
                         prop.kind === "bag" ? pose.z + 0.4 : pose.z - 0.024;
                     if (!hands.has(id) || targets.has(prop.id) || prop.fromHolderId !== prop.holderId) {
                         const side = overhead ? 0.15 : 0;
-                        hands.set(id, { x: pose.x + side * Math.cos(actor.facing),
-                            y: pose.y - side * Math.sin(actor.facing), z, overhead });
+                        const writing = /^(pencil|pen)$/.test(prop.kind);
+                        hands.set(id, { x: pose.x + side * Math.cos(actor.facing) + (writing?.094*Math.cos(pose.facing):0),
+                            y: pose.y - side * Math.sin(actor.facing) - (writing?.094*Math.sin(pose.facing):0),
+                            z:writing?pose.z+.042:z, overhead });
                     }
                 }
             }
@@ -978,19 +1029,36 @@
             const pose = poses.get(actor.id), point = eyePoint(actor);
             if (point.depth < 0.24) continue;
             const selected = targets.has(actor.id);
+            if (insert && insert.prop.holderId===actor.id && !insert.prop.fromHolderId &&
+                insert.prop.fromZ<.1 && insert.prop.z>.7 && pose.activity==='bend') {
+                // In a floor insert, bring the wrist down before lifting the item.
+                // The lens sees the reaching arm rather than the back of the actor's head.
+                const p=insert.pose, grip=smooth(clamp(progress/.34,0,1));
+                const start=[pose.x,pose.y,1.32-.58*Math.sin(Math.PI*progress)];
+                const wrist=[p.x+.11,p.y,p.z+.096+(1-grip)*.76];
+                const elbow=[(start[0]+wrist[0])*.5+.12,(start[1]+wrist[1])*.5-.12,(start[2]+wrist[2])*.5];
+                const offscreen=[pose.x,pose.y-.77,2.04];
+                limb(queue,view,offscreen,start,.155,actor.color);
+                limb(queue,view,start,elbow,.13,actor.color);
+                limb(queue,view,elbow,wrist,.106,actor.color);
+                box(queue,view,wrist[0],wrist[1],wrist[2]-.053,.105,.11,.11,pose.facing,'#eec39e');
+                continue;
+            }
             if (!selected) {
-                if (!insert && /^(two|medium|close|ots)$/.test(camera.mode) && point.depth < view.distance - 0.6) continue;
+                if (point.depth < .42) continue;
                 if (insert && Math.hypot(pose.x - insert.pose.x, pose.y - insert.pose.y) > 0.98) continue;
                 // A foreground extra must not obscure the intended face or hand.
                 if (heads.some(p => point.depth < p.depth - 0.08 && Math.abs(point.x - p.x) < point.scale * 0.42 &&
                     point.y - p.y < point.scale * 0.21 && p.y - point.y < point.scale)) continue;
-                if (insert && point.depth < view.distance - 0.1 &&
+                if (insert && !hands.has(actor.id) && point.depth < view.distance - 0.1 &&
                     Math.abs(point.x - screen.width / 2) < point.scale * 0.27) continue;
             }
             const chair = pose.seat > 0 && !pose.ground ? chairs.find(({ pose: c }) =>
                 Math.hypot(pose.x - c.x, pose.y - c.y) < 0.36)?.prop : null;
             const speaking = (cut.dialogue || []).some(line => line.speaker === actor.name && !line.offScreen);
             let hand = hands.get(actor.id);
+            const partner = poses.get(actor.armTarget);
+            if (!hand && partner) hand = {x:partner.x, y:partner.y, z:1.37-partner.seat*.35};
             if (/reach|point/.test(pose.activity)) {
                 const target = insert || (!hand && placed.find(({ prop, pose: p }) =>
                     ((prop.kind === "board" && /writ|board|판서/.test(cut.action)) ||
@@ -1009,6 +1077,7 @@
             if (!insert && (selected || speaking || camera.mode === "wide" || camera.mode === "group")) labels.push(label);
         }
         drawDepthFaces(ctx, queue, screen);
+        if (insert && camera.overlay === true) drawInsert(ctx, insert.prop, insert.pose, view, screen, progress);
         if (rainOn) rain(ctx, screen, finite(cut.start, 0) + finite(cut.duration, 1) * progress);
         if (insert) {
             const { prop } = insert;
@@ -1023,6 +1092,7 @@
             width: clamp(finite(scene?.stage?.width, 10), 4, 14),
             depth: clamp(finite(scene?.stage?.depth, 6), 3, 10),
             setting: scene?.stage?.setting,
+            site: window.StudioLocations.site(scene),
             directed: Boolean(scene?.stage?.directed),
             rain: scene?.stage?.rain,
         };
@@ -1061,7 +1131,7 @@
         else drawLabels(ctx, labels, screen);
     }
 
-    function mount(container, plan) {
+    function mount(container, plan, {jump,visibleIds,episode,limit}={}) {
         const stage = document.createElement("figure");
         stage.className = "studio-block-previs";
         const canvas = document.createElement("canvas");
@@ -1074,7 +1144,112 @@
         const format = document.createElement("span");
         format.textContent = "블록 프리비즈 · 무음";
         caption.append(sceneInfo, format);
-        stage.append(canvas, caption);
+        const tools = document.createElement('div');
+        tools.className='previs-tools';
+        function button(text,handler) {
+            const node=document.createElement('button');
+            node.type='button'; node.textContent=text; node.onclick=handler;
+            tools.append(node);
+            return node;
+        }
+        const prev=button('← 이전 컷',()=>jump?.(-1));
+        const nextButton=button('다음 컷 →',()=>jump?.(1));
+        const views=document.createElement('div');
+        views.className='previs-views';
+        const compare=document.createElement('div');
+        compare.className='previs-compare'; compare.hidden=true;
+        const referenceLabel=document.createElement('strong');
+        const last=document.createElement('canvas');
+        last.width=720; last.height=405;
+        last.setAttribute('role','img');
+        const photos=document.createElement('div');
+        photos.className='previs-photos';
+        compare.append(referenceLabel,last,photos);
+        const compareButton=button('앞 컷과 비교',()=>display('cut'));
+        const photoButton=button('장소 사진',()=>display('location'));
+        let mode='', previous=null, refs=[], photoKey='', sceneNumber=0;
+        async function showPhoto(r,area){
+            function notice(text) {
+                const n=document.createElement('div');
+                n.className='photo-notice'; n.setAttribute('role','status');
+                n.textContent=text;
+                area.replaceChildren(n);
+                return n;
+            }
+            const link=document.createElement('a');
+            link.target='_blank';link.rel='noopener noreferrer';
+            let url=r.url;
+            if(r.private) {
+                const lookup=window.StudioProduction?.locationPhoto;
+                if(!lookup) {
+                    const n=notice('힉스필드에 등록된 사진입니다. 이 컴퓨터에서 제작실 실행기를 열고 같은 씬의 ‘장소 사진’을 눌러 주세요.');
+                    link.textContent='로컬 제작실에서 보기 ↗';
+                    link.href='http://127.0.0.1:48317/?'+new URLSearchParams({episode,limit,tab:'previs',scene:sceneNumber});
+                    n.append(link);
+                    return;
+                }
+                notice('힉스필드에서 '+r.label+' 사진을 불러오는 중…');
+                try {
+                    const file=await lookup(r.label);
+                    if(new URL(file.url).protocol!=='https:') throw Error('장소 사진 주소를 확인하세요.');
+                    url=file.url;
+                } catch(e) {
+                    notice(e.message||'힉스필드 연결을 확인한 뒤 다시 열어 주세요.');
+                    if(area.isConnected)photoKey='';
+                    return;
+                }
+            }
+            if(!area.isConnected)return;
+            const image=document.createElement('img');
+            image.referrerPolicy='no-referrer';
+            image.onerror=()=>{
+                notice('사진을 불러오지 못했습니다. 장소 사진을 닫았다가 다시 열어 주세요.');
+                if(area.isConnected)photoKey='';
+            };
+            link.href=url; image.alt=r.label; image.src=url;
+            link.append(image);area.replaceChildren(link);
+        }
+        const order=visibleIds||plan.cuts.map(c=>c.id);
+        function display(key) {
+            mode=mode===key?'':key;
+            refresh();
+            draw();
+        }
+        function refresh() {
+            const comparing=mode==='cut'&&previous;
+            const photo=mode==='location'&&refs.length;
+            views.classList.toggle('is-comparing',!!(comparing||photo));
+            compare.hidden=!comparing&&!photo;
+            last.hidden=!comparing;
+            photos.hidden=!photo;
+            compareButton.disabled=!previous;
+            photoButton.disabled=!refs.length;
+            photoButton.title=refs.length?'등록한 장소 사진과 대조':'이 장소에 등록된 사진이 없습니다';
+            compareButton.setAttribute('aria-pressed',String(!!comparing));
+            photoButton.setAttribute('aria-pressed',String(!!photo));
+            if(comparing){
+                referenceLabel.textContent='앞 컷 '+previous.number+' · 마지막 화면';
+                last.setAttribute('aria-label',referenceLabel.textContent);
+                drawStill(last,scenes.get(previous.sceneId),previous,.999);
+            } else if(photo) {
+                referenceLabel.textContent=refs.map(r=>r.label).join(' · ')+(refs[0].private?' · 힉스필드':' · 사진 확대 ↗');
+                const key=sceneNumber+'/'+refs.map(r=>r.label).join('/');
+                if(photoKey===key)return;
+                photoKey=key;
+                photos.replaceChildren();
+                for(const r of refs) {
+                    const area=document.createElement('div');
+                    area.className='photo-slot';photos.append(area);
+                    showPhoto(r,area);
+                }
+            }
+        }
+        const currentFrame=document.createElement('div');
+        currentFrame.className='previs-current';
+        const currentLabel=document.createElement('strong');
+        currentFrame.append(currentLabel,canvas);
+        views.append(compare,currentFrame);
+        stage.append(tools,views,caption);
         container.append(stage);
 
         const ctx = canvas.getContext("2d", { alpha: false });
@@ -1108,6 +1283,18 @@
                 sceneInfo.textContent = [scene?.title, next.number ? "컷 " + next.number : "",
                     scene?.stage?.directed ? next.camera?.framing : ""].filter(Boolean).join(" · ");
                 canvas.dataset.shot = next.id;
+                currentLabel.textContent='현재 컷 '+next.number+' · '+(next.camera.framing||'프리비즈');
+                const index=order.indexOf(next.id);
+                prev.disabled=!jump||index<=0;
+                nextButton.disabled=!jump||index>=order.length-1;
+                const before=plan.cuts[plan.cuts.indexOf(next)-1];
+                previous=before?.sceneId===next.sceneId?before:null;
+                const nextRefs=window.StudioLocations.references(scene);
+                if(!nextRefs.length) photoButton.textContent='장소 사진 없음';
+                else photoButton.textContent='장소 사진';
+                sceneNumber=plan.scenes.indexOf(scene)+1;
+                refs=nextRefs;
+                refresh();
             }
             current = next;
             progress = clamp(finite(amount, 0), 0, 1);
