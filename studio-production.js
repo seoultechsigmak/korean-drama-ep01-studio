@@ -75,7 +75,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'local-repair-only-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -185,12 +185,12 @@
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1'].includes(e.data)) {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
-          body.append(el('p','이전 버전의 제작실입니다. 최신 실행기로 다시 열어 주세요.','prod-warn'));
+          body.append(el('p','이 실행기는 유료 영상 수정을 차단하지 않습니다. 최신 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-cast-v1') return;
+        if (e.data !== 'studio-ready-local-repair-only-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -286,7 +286,7 @@
     }
     box.append(el('h3','03　검수 및 후작업 전달'),
       el('p', '캐릭터시트의 왼쪽 전신은 체형과 의상, 오른쪽 클로즈업은 얼굴 기준입니다. 전신 얼굴의 가림은 시트에서만 허용합니다.', 'prod-meta'),
-      el('p', 'GPT가 이미지와 영상의 시간순 프레임을 보고 오류를 찾습니다. 문제가 있으면 승인 상한 안에서 항목당 한 번 수정하고 다시 검사합니다.', 'prod-meta'),
+      el('p', 'GPT가 이미지와 영상 프레임을 검수합니다. 영상은 로컬에서만 보정하며 유료 수정이나 자동 재생성을 요청하지 않습니다. 이미지 수정은 상한 안에서 한 번만 가능합니다.', 'prod-meta'),
       el('p', individualPolicy, 'prod-meta'),
       el('p', plans[0].episode+'화 › 컷별영상　·　원본은 로컬 보관', 'prod-destination'), check, answer);
     // Quote only. The user still has to tick the consent box and press the
@@ -333,7 +333,7 @@
           for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
         }
         answer.append(el('strong', '예상 합계 ' + q.total + ' 크레딧'), el('p',
-          '예상 합계는 수정 비용을 제외한 금액입니다. 기본 상한에는 영상 한 묶음의 예상 비용을 추가했습니다. 에셋·영상·수정 누계가 상한을 넘기 전에 중지합니다. 승인 대기 시간은 15분입니다.', 'prod-meta'));
+          '예상 합계는 이미지 수정 비용을 제외한 금액입니다. 여유 금액이 있어도 영상 수정에는 사용하지 않습니다. 승인 상한을 넘는 작업은 제출하지 않습니다. 승인 대기 시간은 15분입니다.', 'prod-meta'));
         const budget = el('label', '허용할 최대 크레딧　');
         const limit = el('input');
         Object.assign(limit, {type:'number', min:String(q.total), value:String(+(q.total+q.reserve).toFixed(6)), required:true, step:'any'});
@@ -341,7 +341,7 @@
         const confirm = el('label', undefined, 'prod-agree');
         const agree = el('input');
         agree.type = 'checkbox';
-        confirm.append(agree, '에셋·영상 생성, GPT 검수용 이미지와 지시문 전송, 오류 수정 및 컷별영상 업로드를 이 상한 안에서 승인합니다.');
+        confirm.append(agree, '에셋·영상 생성, GPT 검수용 이미지와 지시문 전송, 이미지 수정 및 컷별영상 업로드를 이 상한 안에서 승인합니다. 유료 영상 수정은 금지됩니다.');
         const approve = button('폴더 생성 및 영상 생성 승인', async event => {
           if (!event.isTrusted || !agree.checked || !limit.reportValidity() || !d.open || !answer.contains(approve)) return;
           approve.disabled = check.disabled = agree.disabled = limit.disabled = true;
@@ -569,7 +569,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-cast-v1', pages);
+      window.opener.postMessage('studio-ready-local-repair-only-v1', pages);
     }
   }
   function finalPlan(data,episode,groups,g) {
