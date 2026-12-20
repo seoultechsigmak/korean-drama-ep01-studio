@@ -117,6 +117,17 @@
     return body;
   }
 
+  const individualPolicy = '묶음이 보류돼도 개별 검수를 통과한 샷은 즉시 컷별영상에 올립니다. 보류한 묶음은 다음 영상의 참조로 쓰지 않습니다.';
+
+  function individualProgress(row, {total, delivered = [], pending = [], checking = []}) {
+    const labels = numbers => numbers.map(n => 'SH' + String(n).padStart(2, '0')).join(', ');
+    row.append(el('p', '묶음 보류 · 다음 영상의 참조에서 제외', 'prod-warn'));
+    row.append(el('strong', '컷별영상 · 전체 ' + total + '샷 중 ' + delivered.length + '샷 전달'));
+    if (delivered.length) row.append(el('p', '전달 완료 · ' + labels(delivered), 'prod-meta'));
+    if (pending.length) row.append(el('p', '전달 대기 · ' + labels(pending), 'prod-warn'));
+    if (checking.length) row.append(el('p', '검수 대기 · ' + labels(checking), 'prod-meta'));
+  }
+
   async function historyPanel() {
     const box = modal('영상 생성 내역');
     const d = dialog;
@@ -134,8 +145,10 @@
         } else if (!state.history.length) box.append(el('p', '아직 제출한 영상이 없습니다.'));
         for (const item of state.history) {
           const row = el('section', undefined, 'prod-entry');
+          const individualDone = item.individual?.pending?.length === 0 && item.individual?.checking?.length === 0;
           row.append(el('strong', item.id + ' · ' + item.cost + ' 크레딧'));
           if (item.job) row.append(el('p', item.job, 'prod-meta'));
+          if (!item.result && item.individual) individualProgress(row, item.individual);
           if (item.stage) row.append(el('p',item.stage+(item.note?' · '+item.note:''),item.note?'prod-warn':'prod-meta'));
           if (item.result) {
             if (item.result.reviewed) row.append(el('strong',(item.result.corrected?'수정 후 재검수':'GPT 검수')+' 통과 · 컷별영상 '+item.result.delivered+'개 전달'));
@@ -146,7 +159,7 @@
             for (const warning of item.result.warnings) row.append(el('p', warning, 'prod-warn'));
           } else if (!item.job) {
             row.append(el('p', '제출 확인 중 · 작업 번호가 없으면 중복 생성이 차단됩니다.', 'prod-warn'));
-          } else if (!state.busy) {
+          } else if (!state.busy && !individualDone) {
             row.append(button('같은 작업 이어받기', async e => {
               e.currentTarget.disabled = true;
               try { await post('resume', {id:item.id}); await read(); }
@@ -164,6 +177,7 @@
   function handoff(plans) {
     const body = modal('이 PC에서 생성 검토');
     body.append(el('p', start + '를 먼저 실행하세요. 이 컴퓨터의 제작실에서 선택한 묶음과 수정본을 검토하고 승인할 수 있습니다.'));
+    body.append(el('p', individualPolicy, 'prod-meta'));
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
       const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) +
@@ -272,7 +286,8 @@
     }
     box.append(el('h3','03　검수 및 후작업 전달'),
       el('p', '캐릭터시트의 왼쪽 전신은 체형과 의상, 오른쪽 클로즈업은 얼굴 기준입니다. 전신 얼굴의 가림은 시트에서만 허용합니다.', 'prod-meta'),
-      el('p', 'GPT가 이미지와 영상의 시간순 프레임을 보고 오류를 찾습니다. 문제가 있으면 승인 상한 안에서 항목당 한 번 수정하고 다시 검사합니다. 통과한 영상만 컷으로 나눠 올립니다.', 'prod-meta'),
+      el('p', 'GPT가 이미지와 영상의 시간순 프레임을 보고 오류를 찾습니다. 문제가 있으면 승인 상한 안에서 항목당 한 번 수정하고 다시 검사합니다.', 'prod-meta'),
+      el('p', individualPolicy, 'prod-meta'),
       el('p', plans[0].episode+'화 › 컷별영상　·　원본은 로컬 보관', 'prod-destination'), check, answer);
     // Quote only. The user still has to tick the consent box and press the
     // trusted approval button. Never submit on navigation.
