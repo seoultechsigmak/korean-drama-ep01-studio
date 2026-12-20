@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
   const cache = new WeakMap();
+  const previousCache = new WeakMap();
   const siblings = new WeakMap();
   const regulars = new Set(['김 선생님','나디아','루카스','미오','시우','아델','장홍','정 선생님','준영','트랑 엄마','트랑','엄마']);
   const regularVoice = name => regulars.has(root.StudioCast?.identity(name) || name);
@@ -362,18 +363,24 @@
     return result;
   }
 
-  function groups(data, episode, limit) {
+  function layout(data, episode, limit, previous) {
     if (limit !== 30 && limit !== 45) throw Error('지원하지 않는 생성 길이입니다.');
     if (!data?.team_prompt_groups?.length) return [];
-    if (!cache.has(data)) cache.set(data, new Map());
-    const variants = cache.get(data);
+    const store = previous ? previousCache : cache;
+    if (!store.has(data)) store.set(data, new Map());
+    const variants = store.get(data);
     if (!variants.has(limit)) {
-      const raw = data.prompt_variants?.[limit] ?? (limit === 45 ? data.team_prompt_groups :
-        root.StudioLegacyGroups.build(data, episode, limit));
+      const raw = data.prompt_variants?.[limit]
+        ? (previous ? root.StudioEpisodeBuilder?.previousGroups?.(data, limit) : data.prompt_variants[limit])
+        : root.StudioLegacyGroups.build(data, episode, limit, previous);
+      if (!raw) throw Error('이전 묶음의 분할 기준을 확인할 수 없습니다. 원래 대본으로 제작실을 다시 여세요.');
       variants.set(limit, carry(raw, limit, data.previs_plan?.cuts, data.script?.scenes));
     }
     return variants.get(limit);
   }
+
+  const groups = (data, episode, limit) => layout(data, episode, limit, false);
+  const oldGroups = (data, episode, limit) => layout(data, episode, limit, true);
 
   // Include supplemental files added in the editor, even when only the next
   // generation is selected. Reserve the old slots before allocating new ones.
@@ -383,15 +390,20 @@
     const selected = new Set(chosen.map(g => g.id));
     const scenes = new Set(chosen.map(g => g.scene_id));
     const result = [];
-    let scene, pool;
+    let scene, pool, previousPlan;
     for (const g of all) {
       if (!scenes.has(g.scene_id)) continue;
       if (scene !== g.scene_id) {
         scene = g.scene_id;
+        previousPlan = null;
         pool = {IMAGE:new Map()};
       }
       pool.AUDIO = new Map();
       const p = root.StudioShotPlan.build({team_prompt_groups:all}, episode, g, g.text);
+      if (previousPlan && p.previousId === previousPlan.id) {
+        p.previousCuts = previousPlan.shots.map(({num,start,end})=>({num,start,end}));
+      }
+      previousPlan = p;
       const aliases = new Map(), active = new Set();
       for (const r of p.refs.filter(isAsset)) {
         const type = r.tag.startsWith('@AUDIO') ? 'AUDIO' : 'IMAGE';
@@ -423,6 +435,6 @@
     return root.StudioStaging ? root.StudioStaging.compile(data,original,result,selected) : result;
   }
 
-  root.StudioVariants = {groups, plans, carry, refKey, migrate, migrateSheet, voiced, classify, model,
+  root.StudioVariants = {groups, oldGroups, plans, carry, refKey, migrate, migrateSheet, voiced, classify, model,
     regularVoice, applyVoices, siblings:g=>siblings.get(g)};
 })(typeof window !== 'undefined' ? window : globalThis);

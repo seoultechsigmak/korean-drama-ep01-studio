@@ -373,12 +373,15 @@
     return { shots, events, end: now };
   }
 
-  // Preserve the spoken turn, then the continuous take. Only split a long
-  // take across clips when no turn-safe alternative fits the time limit.
-  function planBatches(shots, maxActionTicks, maxVoices, episodeVoices) {
-    const priorities = ['words', 'cuts', 'held', 'groups', 'waste'];
+  // Pick a complete path through the scene. Don't cut mid-sentence to fill
+  // a request. Prefer a real cut between complete sentences, even when
+  // the same actor continues on the other side of that camera change.
+  // The retired, balanced layout is used only to resume existing jobs.
+  function planBatches(shots, maxActionTicks, maxVoices, episodeVoices, previous = false) {
+    const priorities = previous ? ['words', 'cuts', 'held', 'groups', 'waste']
+      : ['words', 'held', 'groups', 'cuts', 'shortfall', 'front'];
     const best = [];
-    best[shots.length] = { cuts: 0, words: 0, held: 0, groups: 0, waste: 0 };
+    best[shots.length] = { cuts: 0, words: 0, held: 0, groups: 0, waste: 0, shortfall: 0 };
     for (let start = shots.length - 1; start >= 0; start--) {
       let ticks = 0;
       const voices = new Map();
@@ -407,6 +410,10 @@
           held: tail.held + Number(Boolean(shots[end]?.item.conti.same_camera)),
           groups: tail.groups + 1,
           waste: tail.waste + (maxActionTicks - ticks) ** 2,
+          // Keep five seconds of action if the final request can accommodate
+          // it without another job or a worse cut. Then fill this job first.
+          shortfall: end === shots.length ? Math.max(0, 50 - ticks) : tail.shortfall,
+          front: -ticks,
         };
         const current = best[start];
         const key = current && priorities.find(k => next[k] !== current[k]);
@@ -566,9 +573,9 @@
     return blocks.filter(Boolean).map(block => block.join('\n')).join('\n\n') + '\n\n' + finish.instructions + '\n';
   }
 
-  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds, episodeVoices) {
+  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds, episodeVoices, previous) {
     const groups = [];
-    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10, episodeVoices);
+    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10, episodeVoices, previous);
     if (!batches[0]) throw new Error('마지막 1초를 포함해 ' + maxSeconds + '초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     let start = 0;
     while (start < shots.length) {
@@ -596,6 +603,10 @@
     }
     return groups;
   }
+
+  // Reuse the original script intervals and camera plan for already approved
+  // runs. Keep this out of serialized episode data and browser drafts.
+  const previousLayouts = new WeakMap();
 
   function build({ number, title, filename, paragraphs, assets }) {
     const episode = number;
@@ -672,16 +683,17 @@
         for (const name of line.speakers) episodeVoices.set(name,(episodeVoices.get(name)||0)+1);
       }
     }
-    data.prompt_variants = {};
-    for (const limit of limits) {
-      data.prompt_variants[limit] = scenePlans.flatMap(plan =>
-        promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit, episodeVoices));
-    }
+    const layout = (limit, previous) => scenePlans.flatMap(plan =>
+      promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit, episodeVoices, previous));
+    data.prompt_variants = Object.fromEntries(limits.map(limit => [limit, layout(limit, false)]));
+    // Publishing a draft shallow-copies its outer data object. The variants
+    // container keeps the episode identity across that status change.
+    previousLayouts.set(data.prompt_variants, limit => layout(limit, true));
     data.team_prompt_groups = data.prompt_variants[finish.maxSeconds];
     return { number: episode, title: episodeTitle, data };
   }
 
-  const api = Object.freeze({ build });
+  const api = Object.freeze({ build, previousGroups:(data,limit)=>previousLayouts.get(data.prompt_variants)?.(limit) });
   root.StudioEpisodeBuilder = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

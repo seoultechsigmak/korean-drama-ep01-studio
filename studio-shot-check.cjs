@@ -19,7 +19,7 @@ const episodes = {'1-1': model, ...model.episode_data};
 for (const source of model.initialSources) episodes[source.number] = draft(source);
 
 let groupCount = 0, shotCount = 0;
-for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':98, '2-2':103, '2-3':62})) {
+for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':97, '2-2':103, '2-3':62})) {
   const episode = episodes[key];
   let count = 0;
   for (const [i, group] of episode.team_prompt_groups.entries()) {
@@ -46,7 +46,7 @@ for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':98, '2-
   shotCount += count;
 }
 assert.equal(groupCount, 56);
-assert.equal(shotCount, 467);
+assert.equal(shotCount, 466);
 
 const legacy = episodes['1-1'];
 const original = StudioShotPlan.build(legacy, '1-1', legacy.team_prompt_groups[0]);
@@ -60,8 +60,8 @@ const ep = episodes['2-2'];
 const [first, second] = ep.team_prompt_groups;
 const review = (text, group = first) => StudioShotPlan.build(ep, '2-2', group, text);
 assert.deepEqual(review().shots[6], {num:7, start:14.1, end:22});
-assert.equal(review().shots.length, 12);
-assert.equal(review().duration, 40.7);
+assert.equal(review().shots.length, 13);
+assert.equal(review().duration, 43.5);
 assert.equal(review(undefined, second).previousId, first.id);
 assert.ok(review(second.text.replaceAll('@VIDEO1', ''), second).errors.length);
 const changed = review(first.text.replace('0.00–2.30s', '0.00–2.10s').replace('2.30–4.70s', '2.10–4.70s'));
@@ -72,8 +72,8 @@ assert.equal(changed.shots[1].start, 2.1);
 assert.equal(review().shots[0].end, 2.3);
 assert.ok(review(first.text.replace('0.00–2.30s', '0.00–2.10s')).errors.length);
 assert.ok(review(first.text.replace('CONTINUE SHOT 07', 'CONTINUE SHOT 08')).errors.length);
-assert.ok(review(first.text.replace('40.70s', '42.70s')).errors.length);
-assert.ok(review(first.text.replace('39.70–40.70s', '38.70–40.70s')).errors.length);
+assert.ok(review(first.text.replace('43.50s', '42.70s')).errors.length);
+assert.ok(review(first.text.replace('42.50–43.50s', '41.50–43.50s')).errors.length);
 assert.ok(review(first.text + '\n@VIDEO3').errors.length);
 assert.ok(review('').errors.length);
 const untimed = review('카메라 고정, 같은 구도 유지.');
@@ -111,6 +111,15 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
   for (const limit of [45,30]) {
     const groups = StudioVariants.groups(data,episode,limit);
     const jobs = StudioVariants.plans(data,episode,groups,groups,g=>g);
+    const old = StudioVariants.oldGroups({...data},episode,limit);
+    const approved = StudioVariants.plans(data,episode,old,old,g=>g);
+    assert.deepEqual(old.flatMap(g=>g.shot_ids),groups.flatMap(g=>g.shot_ids));
+    assert.deepEqual(old.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]),
+      groups.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]));
+    for(const [i,p] of approved.entries()){
+      assert.deepEqual(p.errors,[],p.id);
+      assert.deepEqual(p.previousCuts,p.previousId ? approved[i-1].shots : undefined);
+    }
     const counts = new Map();
     for (const g of groups) {
       for (const name of new Set(g.speakers)) counts.set(name,(counts.get(name)||0)+1);
@@ -141,6 +150,7 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
       const first = !previous || p.scene!==previous.scene;
       if (first) keep.clear();
       assert.equal(p.previousId,first ? '' : previous.id);
+      assert.deepEqual(p.previousCuts,first ? undefined : previous.shots);
       assert.deepEqual(p.refs.filter(r=>r.previous).map(r=>r.tag),first?[]:['@VIDEO1']);
       assert.ok(p.sceneTitle && p.sceneTitle===groups[i].scene_title);
       assert.equal(p.model,limit===30?'muse_video_2_0':'happy_wan');
@@ -179,8 +189,28 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     }
   }
 }
-assert.deepEqual(stats[45],{groups:56, shots:467, linked:25});
-assert.deepEqual(stats[30],{groups:86, shots:469, linked:55});
+assert.deepEqual(stats[45],{groups:56, shots:466, linked:25});
+assert.deepEqual(stats[30],{groups:86, shots:468, linked:55});
+const durations = (ep,limit,scene,api=StudioVariants.groups) => api(episodes[ep],ep,limit)
+  .filter(g=>g.scene_id.endsWith('-S'+scene)).map(g=>g.generation_seconds);
+assert.deepEqual(durations('2-1',45,'01'),[43.6,27.8]);
+assert.deepEqual(durations('2-1',45,'06'),[34.8,15.3]);
+assert.deepEqual(durations('2-1',30,'06'),[27.4,22.7]);
+for (const limit of [30,45]) {
+  assert.deepEqual(durations('2-1',limit,'06',StudioVariants.oldGroups),[23.8,26.3]);
+  const exit=StudioVariants.groups(episodes['2-1'],'2-1',limit).at(-1);
+  assert.equal(exit.continues_camera,false);
+}
+// New imports use the same two policies. The 25th cue would be an isolated
+// 2.4-second tail if we filled both earlier 30s requests to capacity.
+const shortTail=draft({number:'7-1',title:'분할 확인',paragraphs:['S#1. 강의실 / 낮',
+  ...Array.from({length:25},(_,i)=>(i%2?'나디아':'트랑')+'\t학교에 갈 거예요.')].map(text=>({text}))});
+for(const [limit,expected] of [[30,[29.8,22.6,10.6]],[45,[41.8,20.2]]]){
+  const groups=StudioVariants.groups(shortTail,'7-1',limit);
+  assert.deepEqual(groups.map(g=>g.generation_seconds),expected);
+  assert.ok(groups.every(g=>!g.continues_camera));
+  assert.deepEqual(groups.flatMap(g=>g.shot_ids),shortTail.previs_plan.cuts.map(c=>c.id));
+}
 for (const limit of [30,45]) {
   const timed = StudioVariants.groups(episodes['1-1'],'1-1',limit);
   const [mixed] = StudioVariants.plans(episodes['1-1'],'1-1',timed,[timed[0]],g=>g===timed[0]
@@ -219,7 +249,18 @@ for (const limit of [30,45]) {
   assert.match(promoted.prompt,/@AUDIO3 = 나디아/);
   assert.deepEqual(worker.nativeSpeakers,['직원']);
 
-  const shop = StudioVariants.groups(episodes['2-2'],'2-2',limit);
+  // At 45s all three shop clerk cues now fit before the first break. The
+  // old 45s request and both 30s layouts still require a shared voice.
+  const updated = StudioVariants.groups(episodes['2-2'],'2-2',limit);
+  if (limit === 45) {
+    const jobs = StudioVariants.plans(episodes['2-2'],'2-2',updated,updated,g=>g)
+      .filter(p=>p.speakers.includes('점원'));
+    assert.equal(jobs.length,1);
+    assert.equal(jobs[0].prompt.match(/^Spoken once by 점원: .*$/gm).length,3);
+    assert.deepEqual(jobs[0].nativeSpeakers,['점원']);
+    assert.ok(!jobs[0].refs.some(r=>r.role==='audio' && r.character==='점원'));
+  }
+  const shop = limit === 30 ? updated : StudioVariants.oldGroups(episodes['2-2'],'2-2',limit);
   const clerk = shop.filter(g=>g.speakers.includes('점원'));
   assert.equal(clerk.length,2);
   for (const selected of clerk) {
@@ -242,6 +283,10 @@ for (const limit of [30,45]) {
 const source = StudioVariants.groups(ep,'2-2',45);
 const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE8 = 펜\n@AUDIO5 = 보조 음색'}:g;
 const [later] = StudioVariants.plans(ep,'2-2',source,[source[1]],priorEdit);
+const [editedCuts] = StudioVariants.plans(ep,'2-2',source,[source[1]],g=>g===source[0]
+  ? {...g,text:g.text.replace('0.00–2.30s','0.00–2.10s').replace('2.30–4.70s','2.10–4.70s')} : g);
+assert.deepEqual(editedCuts.previousCuts,changed.shots);
+assert.deepEqual(later.previousCuts,review().shots);
 assert.deepEqual(later.errors,[]);
 assert.ok(!later.prompt.includes('보조 음색'));
 assert.ok(later.refs.find(r=>r.role==='audio' && r.url && r.character==='루카스'));
@@ -250,7 +295,8 @@ assert.match(later.prompt,/@AUDIO\d+ = 루카스/);
 assert.match(later.prompt,/@IMAGE8 = /);
 assert.ok(StudioShotPlan.build(ep,'2-2',source[1],source[1].text.replaceAll('@IMAGE1','')).errors.length);
 assert.equal(StudioVariants.migrate(source[1],source[1].sourceGroup.text+'\n추가 지시'),source[1].text+'\n추가 지시');
-const cafe = StudioVariants.groups(episodes['2-1'],'2-1',30);
+// The saved four-job layout must retain the original speaker bindings on resume.
+const cafe = StudioVariants.oldGroups(episodes['2-1'],'2-1',30);
 const fourth = cafe.find(g=>g.id==='E2-1-S02-30s-G04');
 assert.deepEqual(fourth.speakers,['아델','루카스','김 선생님']);
 assert.doesNotMatch(fourth.text,/@AUDIO\d+ = (나디아|트랑|장홍)/);

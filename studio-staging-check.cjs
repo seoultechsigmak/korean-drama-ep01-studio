@@ -102,6 +102,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   let prev;
   for(const [i,p] of plans.entries()){
     assert.deepEqual(p.errors,[],p.id);
+    assert.deepEqual(p.previousCuts,p.previousId ? prev.shots : undefined,p.id);
     for(const owner of [p,all[i]])for(const r of owner.refs||owner.references){
       if(['character','voice'].includes(r.category))checkCast(r,p.sceneTitle,owner.prompt||owner.text);
     }
@@ -187,6 +188,23 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   assert.notEqual(make(k,n,[first])[0].prompt,plans[0].prompt);c.camera.yaw=yaw;
 }
 assert.equal(total,142);
+// Both shot boundaries and the timed boards must follow the selected layout,
+// even when the user requests just the second job of a scene.
+for(const limit of [30,45]) {
+  const ep=data['2-1'];
+  const previous=StudioVariants.oldGroups(ep,'2-1',limit);
+  const jobs=StudioVariants.plans(ep,'2-1',previous,previous,g=>g);
+  const [first,second]=jobs.filter(p=>p.scene===6);
+  assert.deepEqual(first.shots,[{num:1,start:0,end:22.8}]);
+  assert.deepEqual(second.previousCuts,first.shots);
+  const selected=previous.find(g=>g.id===second.id);
+  const [single]=StudioVariants.plans(ep,'2-1',previous,[selected],g=>g);
+  assert.deepEqual(copy(single),copy(second));
+  const [next]=make('2-1',limit,groups('2-1',limit).filter(g=>g.id===second.id));
+  assert.notDeepEqual(next.previousCuts,second.previousCuts);
+  assert.equal(next.previousCuts.at(-1).end,limit===30?26.4:33.8);
+  assert.deepEqual(next.errors,[]);
+}
 for(const n of [30,45]) {
   const k='8-1';
   data[k]=StudioEpisodeBuilder.build({number:k,title:'공통 자료',assets,paragraphs:[

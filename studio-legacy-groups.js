@@ -70,9 +70,10 @@
     });
   }
 
-  // Minimize generations first, then balance their durations. Disallow any
-  // boundary inside speech that spans more than one camera cut.
-  function partition(cuts, lead, limit) {
+  // A cue extending into another shot is indivisible. Among the shortest
+  // paths, avoid a tail under five seconds of action, then fill earlier
+  // groups first. Preserve the old sum-of-squares rule for approved runs.
+  function partition(cuts, lead, limit, previous) {
     const n = cuts.length;
     const best = Array(n + 1);
     best[n] = { count: 0, cost: 0 };
@@ -84,8 +85,11 @@
         if (duration > limit * 1000) break;
         const tail = best[j + 1];
         if (!tail || duration < 2000 || cuts[j].joinsNext) continue;
-        const count = 1 + tail.count, cost = duration ** 2 + tail.cost;
-        if (!best[i] || count < best[i].count || (count === best[i].count && cost < best[i].cost)) {
+        const count = 1 + tail.count;
+        const cost = previous ? duration ** 2 + tail.cost :
+          (j + 1 === n ? Math.max(0, 5000 - (duration - hold)) : tail.cost);
+        if (!best[i] || count < best[i].count || (count === best[i].count &&
+            (cost < best[i].cost || (!previous && cost === best[i].cost)))) {
           best[i] = { count, cost, next: j + 1 };
         }
       }
@@ -149,7 +153,7 @@
       + cut.id + cut.title + '\n' + body;
   }
 
-  function makeGroup(cuts, first, lead, batch) {
+  function makeGroup(cuts, first, lead, batch, limit) {
     const base = first.group;
     const prefix = base.id.replace(/-G\d+$/, '-G'), id = prefix + pad(batch);
     const previous = batch > 1 ? prefix + pad(batch - 1) : '';
@@ -166,7 +170,7 @@
     const context = before ? first.context : first.context.replace(/^0\.000–1\.000초는 스타트 프레임.*$/m, '0.000초에 첫 컷을 바로 시작한다.');
     const ending = first.ending.replace(/^[\d.]+–[\d.]+초 · 마지막 컷/m, stamp(offset) + '–' + stamp(total) + '초 · 마지막 컷');
     const text = [
-      base.text.split('\n')[0].split('S#')[0].replace(/^Happy Wan/, 'Muse Video 2.0') + display + ' · ' + id + '\n' + first.title + '\n'
+      base.text.split('\n')[0].split('S#')[0].replace(/^Happy Wan/, limit === 30 ? 'Muse Video 2.0' : 'Happy Wan') + display + ' · ' + id + '\n' + first.title + '\n'
         + '16:9 · 720p · 오디오 켬 · 총 ' + stamp(total) + '초 · ' + cuts.length + '컷 · 마지막 1초 포함',
       '참조\n' + lines.join('\n'), '장면과 연속성\n' + context, ...body, ending
     ].join('\n\n') + '\n';
@@ -178,9 +182,10 @@
       ...(part ? { continuation_part: part.part, continuation_shot_id: part.id } : {}) };
   }
 
-  function build(data, episode, limit) {
-    if (Number(limit) === 45) return data.team_prompt_groups;
-    if (Number(limit) !== 30) throw Error('생성 길이는 30초 또는 45초를 선택하세요.');
+  function build(data, episode, limit, previous = false) {
+    limit = Number(limit);
+    if (previous && limit === 45) return data.team_prompt_groups;
+    if (![30,45].includes(limit)) throw Error('생성 길이는 30초 또는 45초를 선택하세요.');
     const items = new Map(data.items.map(x => [x.id, x]));
     const scenes = new Map();
     for (const group of data.team_prompt_groups) {
@@ -191,8 +196,13 @@
     return [...scenes.values()].flatMap(sources => {
       const first = sources[0], lead = ms(first.group.lead_in_seconds || 0);
       const cuts = sources.flatMap(s => s.cuts).flatMap(c =>
-        episode === '1-1' && c.id === 'S06-BC002' && c.end - c.start + hold > 30000 ? selfie(c) : [c]);
-      return partition(cuts, lead, 30).map((batch, i) => makeGroup(batch, first, lead, i + 1));
+        episode === '1-1' && c.id === 'S06-BC002' && c.end - c.start + hold > limit * 1000 ? selfie(c) : [c]);
+      return partition(cuts, lead, limit, previous).map((batch, i) => {
+        const original = sources[i]?.group;
+        if (limit === 45 && original?.shot_ids.length === batch.length &&
+            batch.every((cut, n) => cut.id === original.shot_ids[n])) return original;
+        return makeGroup(batch, first, lead, i + 1, limit);
+      });
     });
   }
 

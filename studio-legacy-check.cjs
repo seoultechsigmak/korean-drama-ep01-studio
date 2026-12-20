@@ -51,11 +51,14 @@ const expected = {'1-1': [11, 17], '1-2': [13, 20], '2-3': [10, 15]};
 for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_data})) {
   const source = data.team_prompt_groups;
   const original = JSON.stringify(source);
-  assert.equal(StudioLegacyGroups.build(data, episode, 45), source);
+  assert.equal(StudioLegacyGroups.build(data, episode, 45, true), source);
   const items = new Map(data.items.map(item => [item.id, item]));
   for (const limit of [45, 30]) {
     const groups = StudioVariants.groups(data, episode, limit);
     const plans = StudioVariants.plans(data, episode, groups, groups, g => g);
+    const previous = StudioVariants.oldGroups(data, episode, limit);
+    assert.equal(previous.length, expected[episode][limit === 45 ? 0 : 1]);
+    assert.ok(groups.some((g,i)=>g.generation_seconds>previous[i].generation_seconds));
     assert.equal(groups.length, expected[episode][limit === 45 ? 0 : 1]);
     for (const [i, g] of groups.entries()) {
       const plan = plans[i];
@@ -66,6 +69,7 @@ for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_dat
       const first = g.scene_id !== groups[i-1]?.scene_id;
       assert.equal(g.lead_in_seconds, first && episode === '1-1' ? 1 : 0);
       assert.equal(plan.previousId, first ? '' : groups[i-1].id);
+      assert.deepEqual(plan.previousCuts,first ? undefined : plans[i-1].shots);
       assert.equal(plan.refs.filter(r => r.tag === '@VIDEO1').length, first ? 0 : 1);
       if (!first) {
         assert.ok(!items.get(g.shot_ids[0]).conti.dialogue.some(l => l.continues), g.id);

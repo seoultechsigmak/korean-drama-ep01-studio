@@ -75,7 +75,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'local-repair-only-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'scene-color-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -149,12 +149,16 @@
           row.append(el('strong', item.id + ' · ' + item.cost + ' 크레딧'));
           if (item.job) row.append(el('p', item.job, 'prod-meta'));
           if (!item.result && item.individual) individualProgress(row, item.individual);
+          if (item.colorMatch) {
+            const c=item.colorMatch;
+            row.append(el('p', (c.applied?'로컬 색보정 완료':c.warning?'색보정 확인 필요':'색상 확인')+' · '+c.reason,c.warning?'prod-warn':'prod-meta'));
+          }
           if (item.stage) row.append(el('p',item.stage+(item.note?' · '+item.note:''),item.note?'prod-warn':'prod-meta'));
           if (item.result) {
             if (item.result.reviewed) row.append(el('strong',(item.result.corrected?'수정 후 재검수':'GPT 검수')+' 통과 · 컷별영상 '+item.result.delivered+'개 전달'));
-            row.append(el('p', '원본 1개 · 샷 ' + item.result.clips.length + '개 저장 완료'));
+            row.append(el('p', (item.result.rawOriginal?'원본 1개 · 색보정본 1개':'원본 1개')+' · 샷 ' + item.result.clips.length + '개 저장 완료'));
             const more = el('details');
-            more.append(el('summary', '저장 파일 보기'), el('pre', [item.result.original, ...item.result.clips].join('\n')));
+            more.append(el('summary', '저장 파일 보기'), el('pre', [item.result.rawOriginal, item.result.original, ...item.result.clips].filter(Boolean).join('\n')));
             row.append(more);
             for (const warning of item.result.warnings) row.append(el('p', warning, 'prod-warn'));
           } else if (!item.job) {
@@ -181,16 +185,16 @@
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
       const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) +
-        '&tab=prompts&limit=' + plans[0].limit + '#review', '_blank');
+        '&tab=prompts&limit=' + plans[0].limit + (new URLSearchParams(location.search).get('layout')==='previous'?'&layout=previous':'') + '#review', '_blank');
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1'].includes(e.data)) {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
-          body.append(el('p','이 실행기는 유료 영상 수정을 차단하지 않습니다. 최신 실행기로 다시 열어 주세요.','prod-warn'));
+          body.append(el('p','새 분할과 로컬 색보정이 적용된 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-local-repair-only-v1') return;
+        if (e.data !== 'studio-ready-scene-color-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -220,6 +224,7 @@
       return;
     }
     if (!onPC) return handoff(plans);
+    const layout = new URLSearchParams(location.search).get('layout')==='previous'?'기존 작업용':'앞 묶음 우선';
     const box = modal('3　힉스필드 생성 검토');
     const d = dialog, inputs = [], problems = [], fields = new Map();
     const answer = el('section', undefined, 'prod-summary');
@@ -227,7 +232,7 @@
     const check = button('폴더와 예상 비용 확인', prepare, 'primary');
     const shots = plans.reduce((a, p) => a + p.shots.length, 0);
     box.append(el('strong', plans[0].episode + '화 · ' + plans[0].limit + '초 버전 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
-      el('p', StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'));
+      el('p', layout+' · '+StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'));
     const assets = StudioAssets.panel({box, plans, post, el, button, answer});
     const all = new Set(plans.map(p => p.id));
     for (const p of plans) {
@@ -245,7 +250,7 @@
         const label = el('label', r.tag + ' · ' + (r.previous ? p.previousId + ' 생성 영상' : r.label + (r.inherited ? ' · 앞 묶음 유지' : '')));
         label.className = 'prod-file';
         if (r.role==='video' && !r.url && !(r.previous && all.has(p.previousId))) {
-          const key = [p.episode,p.limit,p.scene,r.assetKey || p.id,r.tag].join('|');
+          const key = [layout,p.episode,p.limit,p.scene,r.assetKey || p.id,r.tag,JSON.stringify(p.previousCuts)].join('|');
           if (fields.has(key)) {
             inputs.push([fields.get(key),r,key]);
             label.append(el('small',' · 앞에서 첨부한 파일 사용'));
@@ -257,7 +262,7 @@
           fields.set(key,file);
           file.accept = r.role === 'video' ? '.mp4,.mov,.webm' : r.role === 'audio' ? '.wav,.mp3,.m4a' : '.png,.jpg,.jpeg,.webp';
           file.required = !r.previous && !chosenFiles.has(key);
-          const note = el('small', r.previous ? '저장한 이전 작업이 없으면 직접 첨부하세요.' :
+          const note = el('small', r.previous && !chosenFiles.has(key) ? '기록이 없으면 같은 분할의 직전 검수본을 첨부하세요.' :
             chosenFiles.has(key) ? '이 창에서 선택한 파일 사용 · ' + chosenFiles.get(key).name : '필수 첨부');
           file.onchange = () => {
             if (!r.previous) {
@@ -287,6 +292,7 @@
     box.append(el('h3','03　검수 및 후작업 전달'),
       el('p', '캐릭터시트의 왼쪽 전신은 체형과 의상, 오른쪽 클로즈업은 얼굴 기준입니다. 전신 얼굴의 가림은 시트에서만 허용합니다.', 'prod-meta'),
       el('p', 'GPT가 이미지와 영상 프레임을 검수합니다. 영상은 로컬에서만 보정하며 유료 수정이나 자동 재생성을 요청하지 않습니다. 이미지 수정은 상한 안에서 한 번만 가능합니다.', 'prod-meta'),
+      el('p', '같은 씬에서 첫 영상은 그대로 두고 후속 영상의 밝기와 색을 비교합니다. 차이가 뚜렷할 때만 로컬에서 보정한 뒤 검수합니다.', 'prod-meta'),
       el('p', individualPolicy, 'prod-meta'),
       el('p', plans[0].episode+'화 › 컷별영상　·　원본은 로컬 보관', 'prod-destination'), check, answer);
     // Quote only. The user still has to tick the consent box and press the
@@ -369,16 +375,18 @@
     }
   }
 
-  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, referenceHTML}) {
+  let renderNumber = 0;
+  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, previousLayout, referenceHTML}) {
+    const current = ++renderNumber;
     if (!['prompts','previs'].includes(tab)) return;
     if (onPC && tab==='prompts' && location.hash==='#estimate' && groups.length && !scope && !query) {
       history.replaceState(null, '', location.pathname + location.search);
       // Only open the episode and duration explicitly selected at launch.
       fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(info=>{
         const b=info.launchBudget;
-        if (!b || b.episode!==episode || b.seconds!==limit || dialog?.open) return;
+        if (current!==renderNumber || !b || b.episode!==episode || b.seconds!==limit || dialog?.open) return;
         review(StudioAssets.directions(data, StudioVariants.plans(data,episode,groups,groups,edited)), true);
-      }).catch(e=>modal('견적 확인').append(el('p',e.message)));
+      }).catch(e=>{if (current===renderNumber) modal('견적 확인').append(el('p',e.message));});
     }
     const panel = document.getElementById(tab + '-panel');
     panel.querySelector('.production-bar')?.remove();
@@ -392,12 +400,13 @@
     label.append(el('strong', tab === 'previs' ? '1　프리비즈 구도 확인' : '2　프롬프트 수정 및 생성 검토'), meta);
     bar.append(label, actions);
     panel.prepend(bar);
+    const layoutGroups = previousLayout ? StudioVariants.oldGroups : StudioVariants.groups;
     const picker = el('div', undefined, 'variant-picker');
     const options = el('div', undefined, 'variant-options');
     options.setAttribute('role','group');
     options.setAttribute('aria-label','생성 묶음 최대 길이');
     for (const seconds of [45,30]) {
-      const count = StudioVariants.groups(data, episode, seconds).filter(g => !scope || g.scene_id === scope).length;
+      const count = layoutGroups(data, episode, seconds).filter(g => !scope || g.scene_id === scope).length;
       const choice = button(seconds+'초', () => {
         if (limit !== seconds) chooseLimit(seconds);
       });
@@ -406,7 +415,19 @@
       choice.setAttribute('aria-pressed',String(limit===seconds));
       options.append(choice);
     }
-    picker.append(options, el('span',StudioAssets.title(limit)+' · 720p　직전 검수본과 이미지를 이어 씁니다. 주요 인물과 두 묶음 이상에서 말하는 단역만 음성을 참조합니다.', 'prod-meta'));
+    const layouts = el('div', undefined, 'variant-options');
+    layouts.setAttribute('role','group');
+    layouts.setAttribute('aria-label','묶음 분할 기준');
+    for (const old of [false,true]) {
+      const mode = button(old ? '기존 작업용' : '앞 묶음 우선', () => chooseLimit(limit,old));
+      mode.setAttribute('aria-pressed',String(Boolean(previousLayout)===old));
+      mode.dataset.layout=old?'previous':'front';
+      layouts.append(mode);
+    }
+    picker.append(options,layouts,el('span', StudioAssets.title(limit)+' · 720p　'+(previousLayout
+      ? '변경 전 분할입니다. 이미 생성한 묶음과 이어지는 구간을 확인하세요.'
+      : '대사와 동작의 흐름을 지키면서 앞 묶음을 길게 잡습니다.'),'prod-meta'));
+    picker.append(el('span','같은 씬의 직전 검수본과 이미지를 이어 씁니다. 색은 같은 버전의 첫 영상에 맞춰 로컬에서 보정합니다.','prod-meta'));
     panel.prepend(picker);
     if (tab === 'previs') {
       const n = new Set(included.map(g => g.scene_id)).size;
@@ -414,7 +435,7 @@
         episode + '화 · ' + (scope ? '선택한 씬' : '전체 ' + n + '개 씬') + ' · 생성 묶음 ' + included.length + '개';
       const next = button('구도 확인 완료 · 프롬프트로', () => {
         for (const seconds of [45,30]) {
-          for (const g of StudioVariants.groups(data, episode, seconds)) {
+          for (const g of layoutGroups(data, episode, seconds)) {
             if (!scope || g.scene_id === scope) reviewed.add(g);
           }
         }
@@ -569,7 +590,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-local-repair-only-v1', pages);
+      window.opener.postMessage('studio-ready-scene-color-v1', pages);
     }
   }
   function finalPlan(data,episode,groups,g) {

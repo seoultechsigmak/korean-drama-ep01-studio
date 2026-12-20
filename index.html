@@ -62,15 +62,15 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 <script src="studio-score-22.js?v=layout1222"></script>
 <script src="studio-previs-plan.js?v=locations3"></script>
 <script src="studio-prompt-finish.js?v=20261214wan"></script>
-<script src="studio-episode-builder.js?v=stagebinding1"></script>
+<script src="studio-episode-builder.js?v=sceneplan2"></script>
 <script src="studio-episodes.js?v=20261214wan"></script>
 <script src="studio-intake-ui.js?v=episodevoice1"></script>
 <script src="studio-higgsfield.js?v=localrepair1"></script>
-<script src="studio-legacy-groups.js?v=episodevoice1"></script>
-<script src="studio-variants.js?v=singleprop1"></script>
+<script src="studio-legacy-groups.js?v=sceneplan2"></script>
+<script src="studio-variants.js?v=sceneplan2"></script>
 <script src="studio-shot-plan.js?v=castsync1"></script>
 <script src="studio-assets.js?v=singleprop2"></script>
-<script src="studio-production.js?v=localrepair1"></script>
+<script src="studio-production.js?v=sceneplan2"></script>
 <script src="studio-reference-library.js?v=locations3"></script>
 <script src="studio-cast-catalog.js?v=castprops1"></script>
 <script src="studio-cast.js?v=castsync1"></script>
@@ -104,12 +104,18 @@ let scope='',activeTab='script',activeEpisode='1-1',current=null,fixItem=null,to
 const legacyLinks = {1:'1-1', 2:'1-2', 3:'2-3'};
 const requested = new URLSearchParams(location.search).get('episode');
 let groupLimit = new URLSearchParams(location.search).get('limit')==='30' ? 30 : 45;
-function chooseLimit(seconds) {
- if (![30,45].includes(seconds) || groupLimit===seconds) return;
+let previousLayout = new URLSearchParams(location.search).get('layout')==='previous';
+function currentGroups(ep, seconds) {
+ return (previousLayout ? StudioVariants.oldGroups : StudioVariants.groups)(data,ep,seconds);
+}
+function chooseLimit(seconds, previous=previousLayout) {
+ if (![30,45].includes(seconds) || (groupLimit===seconds && previousLayout===previous)) return;
  groupLimit=seconds;
- groups=StudioVariants.groups(data,activeEpisode,groupLimit);
+ previousLayout=previous;
+ groups=currentGroups(activeEpisode,groupLimit);
  const url=new URL(location.href);
  url.searchParams.set('limit',String(groupLimit));
+ if(previousLayout)url.searchParams.set('layout','previous');else url.searchParams.delete('layout');
  url.searchParams.set('episode',activeEpisode);
  url.searchParams.set('tab',activeTab);
  if(scope)url.searchParams.set('scene',String(data.script.scenes.findIndex(s=>s.id===scope)+1));
@@ -234,7 +240,7 @@ function showImportedEpisode(record, state) {
  setEpisode(updated.number, true, true);
 }
 const episodeReady=()=>Boolean(model.episodes.find(e=>e.number===activeEpisode)?.ready&&episodeData[activeEpisode]);
-function bindEpisode(number){data=episodeData[number]||{items:[],script:{scenes:[],notes:[],required_count:0},team_prompt_groups:[],prompt_candidates:[]};items=data.items;byId=new Map(items.map(x=>[x.id,x]));leaves=items.filter(x=>x.leaf);groups=StudioVariants.groups(data,number,groupLimit);candidates=data.prompt_candidates||[];storageKey='studio-candidate-usage:'+model.project.id+':episode:'+number;usage={};try{usage=JSON.parse(localStorage.getItem(storageKey)||(number==='1-1'?localStorage.getItem('studio-candidate-usage:'+model.project.id):null)||'{}')}catch(e){}}
+function bindEpisode(number){data=episodeData[number]||{items:[],script:{scenes:[],notes:[],required_count:0},team_prompt_groups:[],prompt_candidates:[]};items=data.items;byId=new Map(items.map(x=>[x.id,x]));leaves=items.filter(x=>x.leaf);groups=currentGroups(number,groupLimit);candidates=data.prompt_candidates||[];storageKey='studio-candidate-usage:'+model.project.id+':episode:'+number;usage={};try{usage=JSON.parse(localStorage.getItem(storageKey)||(number==='1-1'?localStorage.getItem('studio-candidate-usage:'+model.project.id):null)||'{}')}catch(e){}}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const title=x=>x.display_name||x.short_title||x.title,secs=n=>Number(n).toFixed(1).replace(/\.0$/,'');
 const sceneItems=()=>items.filter(x=>x.kind==='scene');
@@ -448,7 +454,7 @@ function render(){
  }
  if(['previs','storyboard'].includes(activeTab))$('count').textContent=visible.length+'컷';
  $('no-results').hidden=n>0;
- StudioProduction.render({data,episode:activeEpisode,groups,tab:activeTab,scope,query,setTab,limit:groupLimit,chooseLimit,referenceHTML});
+ StudioProduction.render({data,episode:activeEpisode,groups,tab:activeTab,scope,query,setTab,limit:groupLimit,chooseLimit,previousLayout,referenceHTML});
 }
 function pauseMedia(){pauseTiming();document.querySelectorAll('video,audio').forEach(v=>v.pause())}
 function setTab(t){pauseMedia();activeTab=tabs.includes(t)?t:'prompts';render();window.scrollTo({top:0,behavior:'instant'})}
@@ -461,6 +467,10 @@ function setEpisode(n,update=true,keepIntake=false){
  }
  if(episodeBound)savedEpisodes[activeEpisode]={scope,query:$('search').value};
  const key=Object.hasOwn(legacyLinks,n)?legacyLinks[n]:String(n);
+ if(previousLayout&&episodeBound&&(key!==activeEpisode||(update&&keepIntake))){
+  previousLayout=false;
+  const url=new URL(location.href);url.searchParams.delete('layout');history.replaceState(null,'',url);
+ }
  activeEpisode=episodeNumbers.has(key)?key:'1-1';bindEpisode(activeEpisode);episodeBound=true;
  const saved=savedEpisodes[activeEpisode]||{};scope=byId.has(saved.scope)?saved.scope:'';$('search').value=saved.query||'';
  const ep=model.episodes.find(e=>e.number===activeEpisode);const episodeLabel=activeEpisode+'화'+(ep?.title?' · '+ep.title:'');
