@@ -334,7 +334,10 @@
       const pending = [...props.get(t.scene_id)];
       const inventory = t.references.filter(r=>!r.depends_on_group && !isVoice(r));
       const hero=heroProps[t.scene_id];
-      if (!t.previousId && pending.length) {
+      // Keep the two blank laptops independent until the restroom reveal.
+      const reveal=!legacy && t.scene_id==='E2-1-S02' && byShot.get(t.shot_ids[0])?.authored;
+      const introduce=reveal ? t.shot_ids.some(id=>byShot.get(id)?.number===28) : !t.previousId;
+      if (introduce && pending.length) {
         const label=legacy ? '소품 시트 · '+pending.join(', ') :
           (hero && pending.includes(hero[0]) ? hero[1] : '');
         if(label)inventory.push({kind:'image', role:'prop',label,autoSheet:legacy,

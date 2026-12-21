@@ -183,7 +183,7 @@
       ],
       props: {
         립스틱: ['lipstick', 2.78, 1.52, 0.91], 스펀지: ['sponge', 4.07, 1.5, 0.91],
-        아이펜슬: ['pencil', 5.38, 1.48, 0.91], 나디아가방: ['bag', '나디아', null, null, { holderHeight: 0.68 }], 트랑가방: ['bag', '트랑', null, null, { holderHeight: 0.68 }],
+        아이펜슬: ['pencil', 5.38, 1.48, 0.91], 나디아가방: ['bag', '나디아', null, null, { holderHeight: 0.68 }], 트랑가방: ['bag', '트랑', null, null, { holderHeight: .86, attachPoint:'right shoulder',forwardOffset:.14 }],
         지갑: ['wallet', false, null, null, { container: '트랑가방', height: .06 }], 현금: ['cash', false, null, null, { container: '지갑' }]
       },
       beats: [
@@ -215,8 +215,8 @@
         ['hold', '나디아 아델 트랑', '나디아 directs her question to both friends, glancing from one to the other.', { look: { 나디아: '트랑' } }],
         ['hold', '아델 나디아', '아델 answers first from one side, shaking her head.', { act: { 아델: 'shake' } }],
         ['hold', '트랑 나디아', '트랑 answers from the opposite side. Let 나디아 turn toward her.'],
-        ['medium', '트랑', '트랑 reaches into her own bag and brings out her wallet. Keep the wrist and wallet together in frame.', { yaw: -137, pitch: 16, ...lift('지갑', '트랑'), look: { 트랑: -149 } }],
-        ['two', '트랑 나디아', '트랑 takes cash out of the wallet and offers to cover the purchase. Show 나디아 absorbing the offer.', { yaw: 174, pitch: 10, span: 3.2, ...lift('현금', '트랑') }],
+        ['medium', '트랑', 'Keeping the bag strap over her right shoulder, 트랑 brings out her wallet with her left hand. Keep the wrist and wallet together in frame.', { yaw: -137, pitch: 16, ...lift('지갑', '트랑'), hands:{지갑:'left'}, look: { 트랑: -149 } }],
+        ['two', '트랑 나디아', 'Holding the wallet steady in her left hand, 트랑 takes cash out with her right hand and offers to cover the purchase. Show 나디아 absorbing the offer.', { yaw: 174, pitch: 10, span: 3.2, ...lift('현금', '트랑'), hands:{현금:'right'} }],
         ['hold', '나디아 트랑', '나디아’s worry softens into gratitude. Hold their shared look.']
       ]
     },

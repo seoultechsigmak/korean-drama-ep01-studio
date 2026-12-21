@@ -7,6 +7,8 @@
   const target = (rank, limit) => Math.min(limit, seconds[rank]);
 
   const complex = [
+    /젓가락.{0,22}(?:입|먹|떡)|(?:어깨|팔꿈치)에.{0,8}(?:손|팔)|(?:양손|왼손|오른손).{0,10}(?:바꿔|옮겨|갈아)|(?:책|교재|표지|케이스|가방).{0,14}(?:펴|펼|열|닫|수납|넣|꺼내)/,
+    /\b(?:dribbl\w*|kicks?|chopsticks?|footwork|shoulder embrace|hooks? (?:an |his |her )?arm|switch\w* hands|tucks? .{0,30}into|open\w* .{0,18}(?:book|case|cover|bag))\b/i,
     /떨어(?:뜨|트)|바닥.{0,10}(?:떨어|줍|주워)|부딪|미끄러져/,
     /(?:안경|케이스|액자).{0,16}(?:집어|꺼내|빼내|열어|열고|닫아|떨|들어 올|주워|줍)/,
     /악수|포옹|껴안|어깨동무|손을\s*(?:맞잡|잡|뻗어.{0,8}잡)|손을 내밀.{0,14}잡|젓가락.{0,20}(?:집|쥐|나눠)/,
@@ -18,6 +20,8 @@
     /\b(?:pick\w* up|grip\w*) .{0,30}chopsticks\b/i
   ];
   const handoff = [
+    /내려놓|내려\s*놓|(?:놓|올려|집어|들어|꺼내|받아)\s*(?:놓|올리|들|든|둔|둔다)|[에를을]\s*(?:놓는|놓고|놓아|놓는다|집어|집는다|받는다|내민다|수납)/,
+    /\b(?:place[sd]?|pick\w* up|sets? down|puts? down|sets? .{1,30} down|lift\w* (?:a |the |her |his ))\b/i,
     /건네|건넨|건넬|건넸|전달(?:하|한|해|받|된)|넘겨(?:주|받)|에게.{0,12}넘긴|손에\s*쥐여/,
     /(?:[을를]|에게)\s*(?:주며|주고|준다|받아 들|내민|내밀어 주)|나눠\s*주|주고\s*받/,
     /\b(?:hands? (?:over|it|her|him|the|a|an)|handing|hand-?off|(?:passes|pass|passing|offers?|receives?|accepts?) (?:it|her|him|the|a|an))\b/i,
@@ -32,7 +36,32 @@
     /\b(?:both|together|group|students|friends|people|actors|they|pair|two|three) [^.!?]{0,22}(?:stand|sit|move|exit|run|leave|gather|follow|approach)\b/i
   ];
 
-  function classify(direction, speaking = false) {
+  function classify(direction, speaking = false, cut) {
+    const rank=classifyText(direction,speaking);
+    if(!cut || rank==='complex')return rank;
+    // Use the staged start and end marks even in a silent or dialogue panel.
+    let score=levels.indexOf(rank);
+    const events=cut.events||[];
+    if(events.length>1 || events.some(e=>!['place','pickup','handoff','show','point','entry','exit'].includes(e.kind)
+        || e.hand==='both' || /foot/i.test(e.hand))) return 'complex';
+    if(events.length)score=Math.max(score,events.some(e=>['entry','exit','point'].includes(e.kind))?2:3);
+    let transfers=0;
+    for(const p of cut.props||[]){
+      if(p.type==='fixture'||(p.visible===false && p.fromVisible===false))continue;
+      const prior=Object.hasOwn(p,'fromHolderId')?p.fromHolderId:p.holderId;
+      if(prior && prior===p.holderId && p.hand && p.fromHand && p.hand!==p.fromHand)return 'complex';
+      if((p.fromState!==p.state && /open|closed|loaded|empty|inside|stored|zip|opened|fold|shut|꺼냄|열림|닫힘/i.test([p.fromState,p.state].join(' ')))
+        || p.containerId!==p.fromContainerId && Object.hasOwn(p,'fromContainerId'))return 'complex';
+      if(prior!==p.holderId && (prior||p.holderId)){
+        if(++transfers>1 || [p.hand,p.fromHand].includes('both'))return 'complex';
+        score=Math.max(score,3);
+      }
+    }
+    if(cut.cast?.some(a=>Math.hypot(a.x-a.fromX,a.y-a.fromY)>.55 || a.fromPose && a.pose && a.fromPose!==a.pose))score=Math.max(score,2);
+    return levels[score];
+  }
+
+  function classifyText(direction, speaking) {
     const text = direction.replace(/\s+/g,' ').trim();
     if(complex.some(pattern=>pattern.test(text)))return 'complex';
     // Exclude idioms such as 말을 건네다, "give a nod" and "give the reply".
@@ -79,7 +108,9 @@
         if(duration>limit*1000)break;
         hardest=Math.max(hardest,rank[j]);
         if(rank[j]>=2)kinds.add(rank[j]);
-        if(j>i && !item.held && !item.locked)indivisible=false;
+        // A held camera can bridge a settled action with the same framing.
+        // Never cut inside a protected gesture or an unfinished word.
+        if(j>i && !item.locked && !item.word && (!item.held || item.settled))indivisible=false;
         if(duration>target(hardest,limit)*1000 && !indivisible)break;
         for(const name of item.voices || [])voices.set(name,(voices.get(name)||0)+1);
         if(!tail || duration<2000)continue;

@@ -36,7 +36,7 @@ function checkScenes(episode) {
   }
 }
 for (const [key,counts] of Object.entries({
-  '1-1':[6,62,11], '1-2':[7,143,13], '2-1':[6,147,20], '2-2':[6,154,20], '2-3':[6,62,10],
+  '1-1':[6,62,11], '1-2':[7,143,13], '2-1':[6,147,33], '2-2':[6,154,29], '2-3':[6,62,10],
 })) {
   const ep=all[key];
   assert.deepEqual([ep.script.scenes.length,ep.items.filter(i=>i.leaf).length,ep.team_prompt_groups.length],counts,key);

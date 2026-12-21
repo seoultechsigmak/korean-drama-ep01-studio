@@ -5,6 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const model = JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
+global.window=global;
+for(const name of ['score-21','score-22','previs-plan','legacy-stage','episode3-previs'])require('./studio-'+name+'.js');
+model.review_plan=StudioLegacyStage.build(model,'1-1');
+model.episode_data['1-2'].review_plan=StudioLegacyStage.build(model.episode_data['1-2'],'1-2');
+model.episode_data['2-3'].previs_plan=StudioEpisode3Previs.build(model.episode_data['2-3']);
 require('./studio-motion.js');
 require('./studio-legacy-groups.js');
 require('./studio-shot-plan.js');
@@ -49,7 +54,7 @@ function timeline(groups) {
 }
 
 const expected = {'1-1': [11, 17], '1-2': [13, 20], '2-3': [10, 15]};
-const adaptive = {'1-1': [16,19], '1-2':[15,22], '2-3':[12,16]};
+const adaptive = {'1-1': [19,20], '1-2':[25,28], '2-3':[15,18]};
 for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_data})) {
   const source = data.team_prompt_groups;
   const original = JSON.stringify(source);

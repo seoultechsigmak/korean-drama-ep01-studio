@@ -191,6 +191,7 @@
     if(!motion)throw Error('동작별 묶음 기준을 불러올 수 없습니다. 제작실을 다시 열어 주세요.');
     const items = new Map(data.items.map(x => [x.id, x]));
     const scenes = new Map();
+    const staged=new Map((data.previs_plan||data.review_plan)?.cuts.map(c=>[c.id,c]));
     for (const group of data.team_prompt_groups) {
       if (!group.id.startsWith('E' + episode + '-')) throw Error('회차와 생성 묶음 번호가 맞지 않습니다.');
       if (!scenes.has(group.scene_id)) scenes.set(group.scene_id, []);
@@ -202,7 +203,7 @@
         episode === '1-1' && c.id === 'S06-BC002' && c.end - c.start + hold > limit * 1000 ? selfie(c) : [c]);
       const intervals=cuts.map((cut,i)=>{
         const action=cut.body.split('\n').filter(line=>/^(?:행동:|동작·연기 \[|화면 · )/.test(line)).join(' ');
-        return {ms:cut.end-cut.start,level:motion.classify(cut.direction+' '+action,cut.speaking),
+        return {ms:cut.end-cut.start,level:motion.classify(cut.direction+' '+action,cut.speaking,staged.get(cut.id)),
           locked:cut.joined||cuts[i-1]?.joinsNext};
       });
       let batches=[];

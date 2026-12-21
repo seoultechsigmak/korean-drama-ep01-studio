@@ -300,7 +300,123 @@
         queue.push({ points: from, fill, shade: 0.15 }, { points: to, fill, shade: 0.04 });
     }
 
-    function directedActor(ctx, queue, view, actor, pose, target, chair, speaking) {
+    // One active target per anatomical hand. Sustained support is distinct
+    // from a short touch, and a recipient can take hold before release.
+    function contactRig(cut, placed, poses, t) {
+        const rigs = new Map();
+        const events = cut.events || [];
+        const get = id => {
+            if (!rigs.has(id)) rigs.set(id, { arms: {}, feet: {}, crouch: 0 });
+            return rigs.get(id);
+        };
+        const ramp = clamp(.44 / Math.max(1,cut.minSeconds || cut.duration), .065, .23);
+        const weight = (begin,end) => smooth(clamp(1-Math.max(0, begin-t, t-end)/ramp,0,1));
+        const arm = (id,hand,pose,amount,prop={},kind="hold",two=hand==="both") => {
+            const actor = poses.get(id);
+            if (!actor || !hand || hand==="foot") return;
+            const rig = get(id);
+            if (!amount) return;
+            const { x,y,z } = pose;
+            const { kind: shape } = prop;
+            if (/^(cup|chopsticks|gimbap)$/.test(shape) && z>.92) rig.feeding=true;
+            const normal = pose.facing ?? actor.facing;
+            const spread = shape==="tray" ? .219 : shape==="ball" ? .126 :
+                shape==="book" && (t < (prop.stateAt??.5) ? prop.fromState : prop.state)==="open" ? .215 :
+                shape==="cup" ? .065 : .107;
+            const height = {cup:.08, ball:.13, tray:.01, case:kind==="open" ? .11 : .025,
+                book:.038, bag:prop.height||.38, door:(prop.height||2.12)*.44, bottle:.12,
+                chopsticks:.016}[shape] ?? .025;
+            for (const side of hand==="both" ? [-1,1] : [hand==="left"?1:-1]) {
+                const previous = rig.arms[side];
+                if (previous && previous.amount>amount) continue;
+                const offset = two ? side*spread : shape==="chopsticks" ? -.11 :
+                    shape==="gimbap" ? -.061 :
+                    shape==="door" ? (prop.width||1)*.34 : shape==="cup" ? side*.065 : 0;
+                const axis = two && shape==="ball" ? actor.facing : normal;
+                let tx = x+Math.cos(axis)*offset, ty = y-Math.sin(axis)*offset, tz = z+height;
+                if (kind==="point") {
+                    const scale = Math.min(.72, .56 / Math.max(.01,Math.hypot(tx-actor.x,ty-actor.y)));
+                    tx = mix(actor.x,tx,scale);
+                    ty = mix(actor.y,ty,scale);
+                    tz = mix(1.35-.35*actor.seat,tz,scale);
+                }
+                rig.arms[side] = { x:tx,y:ty,z:tz,amount,kind };
+                rig.crouch = Math.max(rig.crouch, amount*clamp(.73-tz,0,.65)*(1-actor.seat));
+            }
+        };
+        for (const {prop:p,pose} of placed) {
+            const contacts = events.filter(e=>e.prop===p.id && e.hand!=="foot");
+            if (!contacts.length && !p.directedGrip) continue;
+            const spans = new Map();
+            const mark = (id,hand,at,two=false) => {
+                if (!id || !hand) return;
+                if (hand==="both") {
+                    mark(id,"left",at,true);
+                    mark(id,"right",at,true);
+                    return;
+                }
+                const key = id+"/"+hand;
+                if (!spans.has(key)) spans.set(key,{id,hand,start:at,end:at});
+                const grip = spans.get(key);
+                if (two) grip.two=true;
+                grip.start = Math.min(grip.start,at);
+                grip.end = Math.max(grip.end,at);
+            };
+            mark(p.fromHolderId,p.fromHand,0);
+            mark(p.holderId,p.hand,1);
+            for (const e of contacts) {
+                if (!/^(fall|point|entry|gesture)$/.test(e.kind)) mark(e.actor,e.hand,e.at);
+                if (e.kind==="handoff") mark(e.to,e.toHand||p.hand,e.at);
+            }
+            for (const g of spans.values()) arm(g.id,g.hand,pose,weight(g.start,g.end),p,"hold",!!g.two);
+            for (const e of contacts) {
+                if (/^(point|open|close|contact)$/.test(e.kind))
+                    arm(e.actor,e.hand,pose,weight(e.at,e.at),p,e.kind);
+            }
+        }
+        const release = events.find(e=>e.hand==="foot" && e.kind==="release");
+        for (const e of cut.plantedFoot && !release ? [cut.plantedFoot,...events] : events) {
+            const actor = poses.get(e.actor);
+            if (!actor) continue;
+            if (e.hand==="foot") {
+                const ball = placed.find(item=>item.prop.id===e.prop);
+                if (!ball) continue;
+                const rig = get(e.actor), side = e.foot==="left"?1:-1;
+                const stop = e.kind==="stop" || e.kind==="release";
+                const elapsed = e.kind==="release" ? Math.max(0,t-e.at) :
+                    stop ? Math.max(0,e.at-t) : Math.abs(t-e.at);
+                const amount = smooth(clamp(1-elapsed/(e.kind==="release" ? .19 : .084),0,1));
+                if (!amount || amount < (rig.feet[side]?.amount||0)) continue;
+                const at = propPose(ball.prop,poses,e.at,true);
+                // Push the near side of the ball with the instep. The sole
+                // lands on the crown only for the final controlled stop.
+                const edge = stop ? 0 : side*((ball.prop.width||.27)/2+.075);
+                rig.feet[side] = { x:at.x+edge*Math.cos(actor.facing), y:at.y-edge*Math.sin(actor.facing),
+                    z:stop ? (ball.prop.height||.27) : .032,
+                    lift:e.kind==="release" ? Math.sin((1-amount)*Math.PI)*.18 : 0, amount };
+            } else if (!e.prop) {
+                const partner = poses.get(e.to);
+                if (partner) {
+                    const side=e.hand==="right"?-1:1;
+                    arm(e.actor,e.hand,{x:partner.x+side*.19*Math.cos(partner.facing),
+                        y:partner.y-side*.19*Math.sin(partner.facing),z:1.31-partner.seat*.35+partner.bob},
+                        weight(e.at<.05 ? 0 : e.at,1),{},"shoulder");
+                } else {
+                    const wave=e.kind==="wave", tap=e.kind==="contact", thumb=e.kind==="gesture";
+                    const side=e.hand==="right"?-1:1;
+                    const offset=side*(wave ? .38+.09*Math.sin(6*Math.PI*t) : thumb ? .33 : .27);
+                    const forward=wave || thumb ? .24 : tap ? .66 : .88;
+                    const z=tap ? 1.04 : wave ? 1.56 : thumb ? 1.3 : 1.48;
+                    arm(e.actor,e.hand,{x:actor.x+Math.sin(actor.facing)*forward+Math.cos(actor.facing)*offset,
+                        y:actor.y+Math.cos(actor.facing)*forward-Math.sin(actor.facing)*offset,
+                        z:z-actor.seat*.35},wave ? weight(.26,.72) : weight(e.at,e.at),{},e.kind);
+                }
+            }
+        }
+        return rigs;
+    }
+
+    function directedActor(ctx, queue, view, actor, pose, target, chair, speaking, rig) {
         const { x, y, facing, gait, seat, ground, phase, time, activity } = pose;
         const color = actor.color || "#5676a8", shoes = "#354255", trousers = "#475369";
         const skin = "#eec39e", hair = "#40383d", ink = "#302b34";
@@ -313,12 +429,29 @@
         const threeQuarter = clamp((Math.abs(angle) - 0.78) * 0.83, 0, 0.52)
             * clamp((2.16 - Math.abs(angle)) / 0.42, 0, 1);
         const look = facing + Math.sign(angle) * threeQuarter;
-        const lean = /bend|search|lookdown|reach|pick|찾|숙이/i.test(activity) ? Math.sin(time * Math.PI) : 0;
+        const lean = !rig?.feeding && /bend|search|lookdown|reach|pick|찾|숙이/i.test(activity) ? Math.sin(time * Math.PI) : 0;
         const bob = Math.max(-0.16, pose.bob) - lean * 0.04;
-        const hip = mix(0.84, 0.49, seat) - ground * 0.42;
-        const shoulder = hip + 0.47 + bob;
-        const local = (r, f, z, yaw = torso) => [x + Math.cos(yaw) * r + Math.sin(yaw) * f,
-            y - Math.sin(yaw) * r + Math.cos(yaw) * f, z];
+        const crouch = rig?.crouch || 0;
+        const hip = mix(0.84, 0.49, seat) - ground * 0.42 - crouch * .88;
+        // Shift the rib cage over the hips for a long reach. The fingers
+        // stay on the authored contact, and the feet remain planted.
+        let dx=0,dy=0;
+        for (const [side,grip] of Object.entries(rig?.arms||{})) {
+            const rx=grip.x-x-Math.cos(torso)*Number(side)*.265;
+            const ry=grip.y-y+Math.sin(torso)*Number(side)*.265;
+            const length=Math.hypot(rx,ry,grip.z-hip-.42-bob);
+            const advance=clamp(length-.70,0,.33-seat*.11)*grip.amount;
+            if (advance <= Math.hypot(dx,dy)) continue;
+            const factor=advance/Math.max(.001,Math.hypot(rx,ry));
+            dx=rx*factor;
+            dy=ry*factor;
+        }
+        const shoulder = hip + 0.47 + bob - (dx*dx+dy*dy)*(1-.65*seat);
+        const local = (r, f, z, yaw = torso) => {
+            const bend=clamp((z-hip-.06)/.25,0,1);
+            return [x + Math.cos(yaw) * r + Math.sin(yaw) * f + bend*dx,
+                y - Math.sin(yaw) * r + Math.cos(yaw) * f + bend*dy, z];
+        };
         const part = (r, f, z, w, d, h, fill, yaw = torso) =>
             box(queue, view, ...local(r, f, z, yaw), w, d, h, yaw, fill);
         shadow(ctx, view.project, x, y, 0.38, 0.18);
@@ -326,43 +459,84 @@
             const stride = gait * side;
             const lift = Math.max(0, stride * 0.35);
             const foot = mix(stride, 0.39 + ground * 0.23, seat);
-            const knee = local(side * 0.113, foot * 0.62 + seat * 0.128, 0.47 + lift - ground * 0.21, hips);
+            const knee = local(side * 0.113, foot * 0.62 + seat * 0.128 + crouch*.49,
+                0.47 + lift - ground * 0.21 - crouch*.21, hips);
             const ankle = local(side * 0.113, foot, 0.08 + lift, hips);
-            part(side * 0.113, foot + 0.05, lift, 0.175, 0.29, 0.105, shoes, hips);
+            const shoe = local(side * 0.113, foot + .05, lift, hips);
+            const plant = rig?.feet[side];
+            if (plant) {
+                for (const [i,value] of [plant.x,plant.y,plant.z].entries()) {
+                    const change = (value-shoe[i])*plant.amount + (i===2 ? plant.lift : 0);
+                    shoe[i]+=change;
+                    ankle[i]+=change;
+                    knee[i]+=change*.59;
+                }
+            }
+            box(queue,view,...shoe,.175,.29,.105,hips,shoes);
             limb(queue, view, knee, ankle, 0.156, trousers);
             limb(queue, view, local(side * 0.113, -0.02, hip + 0.04, hips), knee, 0.178, trousers);
         }
         part(0, 0, hip, 0.435, 0.31, 0.14, trousers, hips);
-        part(0, lean * 0.055, hip + 0.08, 0.46, 0.3, shoulder - hip + 0.01, color);
+        if (Math.hypot(dx,dy)>.028) {
+            const base = local(0,0,hip+.06);
+            const top = local(0,lean*.055,shoulder-.075);
+            for(let i=0;i<5;i++){
+                const f=i/4;
+                box(queue,view,mix(base[0],top[0],f),mix(base[1],top[1],f),
+                    mix(base[2],top[2],f),.46,.3,.138,torso,color);
+            }
+        } else part(0, lean * 0.055, hip + 0.08, 0.46, 0.3, shoulder - hip + 0.01, color);
         part(0, lean * 0.06 + 0.137, shoulder - 0.12, 0.113, 0.034, 0.13, "#f6eee2");
         part(0, lean * 0.085, shoulder, 0.14, 0.138, 0.12, skin);
         const aim = target && (target.x - x) * Math.cos(torso) - (target.y - y) * Math.sin(torso);
         for (const side of [-1, 1]) {
-            const active = target && side === (aim < 0 ? -1 : 1);
-            const reach = side === 1 && !target ? pose.hand : seat * 0.018;
+            const contact = rig?.arms[side];
+            const active = contact || (target && side === (aim < 0 ? -1 : 1));
+            const reach = side === 1 && !target && !rig ? pose.hand : seat * 0.018;
             const start = local(side * 0.265, lean * 0.08, shoulder - 0.05);
-            const gesture = side === 1 && !target && /point|wave|gesture|reach/.test(activity) ? Math.sin(time * Math.PI) : 0;
+            const gesture = side === 1 && !target && !rig && /point|wave|gesture|reach/.test(activity) ? Math.sin(time * Math.PI) : 0;
             const lift = /wave/.test(activity) ? 0.57 - seat * 0.31 : /point|reach/.test(activity) ? 0.32 - seat * 0.18 : 0.17;
             const wrist = local(side * 0.275 + (/wave/.test(activity) ? gesture * Math.sin(phase) * 0.15 : 0),
                 gait * side + 0.06 + reach + 0.31 * seat + gesture * 0.175,
                 hip + 0.015 + 0.335 * seat + 0.08 * ground + reach * (gesture ? 0.32 : 0.56) + gesture * lift);
-            if (active) {
+            if (contact) {
+                const dest = [contact.x,contact.y,contact.z];
+                for(let i=0;i<3;i++) wrist[i]=mix(wrist[i],dest[i],contact.amount);
+            } else if (active) {
                 const t = [target.x, target.y, target.z];
                 const amount = Math.min(1, 0.87 / Math.hypot(...t.map((v, i) => v - start[i])));
                 for (let i = 0; i < 3; i++) wrist[i] = mix(start[i], t[i], amount);
             }
             const elbow = start.map((v, i) => mix(v, wrist[i], 0.5));
-            elbow[2] -= (active || seat > 0.5) ? 0.14 : 0.03;
-            if (active && target.overhead) {
+            const extension = Math.hypot(...wrist.map((v,i)=>v-start[i]));
+            elbow[2] -= contact ? clamp((.84-extension)*.5,.026,.185) : (active || seat > 0.5) ? 0.14 : 0.03;
+            if (contact?.kind==="wave" || contact?.kind==="gesture") {
+                elbow[0]+=Math.cos(torso)*side*.112*contact.amount;
+                elbow[1]-=Math.sin(torso)*side*.112*contact.amount;
+                elbow[2]-=.106*contact.amount;
+            }
+            if (contact?.kind==="shoulder") {
+                elbow[0]-=Math.sin(torso)*.15*contact.amount;
+                elbow[1]-=Math.cos(torso)*.15*contact.amount;
+                elbow[2]+= .24*contact.amount;
+            }
+            if (active && target?.overhead) {
                 elbow[0] += Math.cos(torso) * side * 0.22;
                 elbow[1] -= Math.sin(torso) * side * 0.22;
             }
             limb(queue, view, start, elbow, 0.136, color);
             limb(queue, view, elbow, wrist, 0.112, color);
             box(queue, view, wrist[0], wrist[1], wrist[2] - 0.055, 0.106, 0.116, 0.11, torso, skin);
+            if (contact?.kind==="gesture" || contact?.kind==="wave")
+                box(queue,view,wrist[0],wrist[1],wrist[2]+.035,contact.kind==="wave"?.092:.049,.05,.105,torso,skin);
+            if(contact?.kind==="point") {
+                const length=Math.max(.01,Math.hypot(wrist[0]-start[0],wrist[1]-start[1]));
+                limb(queue,view,wrist,[wrist[0]+.14*(wrist[0]-start[0])/length,
+                    wrist[1]+.14*(wrist[1]-start[1])/length,wrist[2]],.037,skin);
+            }
         }
         const nod = /nod|react|끄덕/.test(activity) ? 0.025 * Math.sin(time * Math.PI * 2) : 0;
-        const eyeZ = hip + 0.701 + bob + nod;
+        const eyeZ = shoulder + .231 + nod;
         const head = (r, f, z, w, d, h, fill) => part(r, f + lean * 0.13, eyeZ + z, w, d, h, fill, look);
         head(0, 0, -0.148, 0.295, 0.277, 0.266, skin);
         head(0, -0.016, 0.093, 0.323, 0.313, 0.084, hair);
@@ -419,6 +593,13 @@
     }
 
     function propPose(prop, poses, progress, directed) {
+        if (prop.carrier) {
+            const base=prop.carrier, pose=propPose(base,poses,progress,directed);
+            const dx=prop.fromX-base.fromX, dy=prop.fromY-base.fromY;
+            const a=pose.facing-radians(base.fromFacing||0);
+            return {x:pose.x+dx*Math.cos(a)+dy*Math.sin(a), y:pose.y+dy*Math.cos(a)-dx*Math.sin(a),
+                z:pose.z+prop.fromZ-base.fromZ, facing:a+radians(prop.fromFacing||0)};
+        }
         const holderPosition = (holder, hand) => {
             if (directed) {
                 const head = prop.attachPoint === "head";
@@ -449,8 +630,34 @@
         const start = previous ? holderPosition(previous, prop.fromHand || prop.hand)
             : { x: finite(prop.fromX, toX), y: finite(prop.fromY, toY), z: finite(prop.fromZ, z), facing: radians(finite(prop.fromFacing, finite(prop.facing, 0))) };
         const end = holder ? holderPosition(holder, prop.hand) : { x: toX, y: toY, z, facing };
+        if (prop.kind==="door" && (prop.fromState==="open" || prop.state==="open")) {
+            const at=finite(prop.stateAt,.5);
+            const opened=mix(Number(prop.fromState==="open"),Number(prop.state==="open"),
+                smooth(clamp((progress-at)/.22,0,1)));
+            const yaw=facing-opened*Math.PI/2, half=(prop.width||1)*.5;
+            return {x:toX+half*(Math.cos(yaw)-Math.cos(facing)),
+                y:toY-half*(Math.sin(yaw)-Math.sin(facing)),z,facing:yaw};
+        }
         const pickup = directed && prop.holderId && !prop.fromHolderId && start.z < .1 && end.z > .7;
-        const amount = smooth(pickup ? clamp((progress-.34)/.62,0,1) : timed(prop,progress));
+        // Paths are in cut time. Held endpoints and return trips can share
+        // the same world mark while having multiple distinct contacts.
+        if (prop.path?.length >= 2) {
+            const keys = prop.path;
+            const i = keys.findIndex(row => row[0] >= progress);
+            const k = i < 0 ? keys.length - 1 : Math.max(1, i);
+            const a = keys[k-1], b = keys[k];
+            const dt = b[0]-a[0], t = clamp((progress-a[0])/dt, 0, 1);
+            const falling = a[0] >= prop.freeFallAt && b[3] < a[3];
+            const f = falling || prop.kind === "ball" && b[3] === 0 && a[3] === 0 ? t : smooth(t);
+            // A free fall accelerates through intermediate marks. Keep the
+            // authored start and landing exactly at their scheduled times.
+            const gravity = falling ? 4.905 * (dt * prop.cutSeconds) ** 2 : 0;
+            const dz = Math.min(gravity, a[3]-b[3]) * t * (1-t);
+            return { x: mix(a[1],b[1],f), y: mix(a[2],b[2],f), z: mix(a[3],b[3],f)-dz,
+                facing: start.facing + Math.atan2(Math.sin(facing-start.facing),
+                    Math.cos(facing-start.facing)) * smooth(timed(prop,progress)) };
+        }
+        const amount = smooth(pickup && prop.startDelay == null ? clamp((progress-.34)/.62,0,1) : timed(prop,progress));
         return {
             x: mix(start.x, end.x, amount),
             y: mix(start.y, end.y, amount),
@@ -580,9 +787,16 @@
                 part(-0.153, 0, 0.006, 0.015, 0.012, 0.012, dark);
             } else part(-0.175, 0.032, 0.002, 0.026, 0.015, 0.015, dark);
             break;
-        case "case":
         case "glasses":
-            part(0, 0, 0, 0.335, 0.143, 0.071, color(kind === "glasses" ? dark : "#5982aa"));
+            for (const s of [-1, 1]) {
+                part(s*.065,0,0,.108,.054,.01,"#a9c6cc");
+                part(s*.065,-.026,.008,.114,.011,.011,dark);
+                part(s*.119,.031,0,.012,.111,.014,dark);
+            }
+            part(0,0,0,.034,.018,.014,dark);
+            break;
+        case "case":
+            part(0, 0, 0, 0.335, 0.143, 0.071, color("#5982aa"));
             part(0, 0, 0.071, 0.305, 0.119, 0.008, dark);
             part(0, -0.065, 0.07, 0.338, 0.019, 0.028, "#81afc4");
             if (/열림|open/.test(state)) {
@@ -625,6 +839,30 @@
                 part(0.107, 0.091, 0.056, 0.158, 0.054, 0.004, white);
             } else {
                 const cover = color(kind === "book" ? "#39897c" : "#cc7253");
+                if (prop.displayCover && (prop.fromHolderId || prop.holderId)) {
+                    const held=prop.container ? 1 :
+                        mix(Number(!!prop.fromHolderId),Number(!!prop.holderId),smooth(timed(prop,progress)));
+                    // Turn the cover towards the viewer as it rises from
+                    // the lap. Pivot around the book's horizontal centre.
+                    const angle=held*Math.PI/2, c=Math.cos(angle), s=Math.sin(angle);
+                    const incline=(along,above)=>[along*c+above*s,.033+above*c-along*s];
+                    for(let i=0;i<13;i++) {
+                        const [d,h]=incline(i*.025-.15,0);
+                        part(0,d,h-.025,.249,.026*c+.05*s,.05*c+.026*s,white);
+                        const [front,top]=incline(i*.025-.15,.032);
+                        part(0,front,top-.006,.258,.027*c+.013*s,.013*c+.027*s,cover);
+                        if(i>=3 && i<=5) part(0,front+.01*s,top+.009*c,.157,.026*c+.01*s,.011*c+.026*s,white);
+                    }
+                    break;
+                }
+                if (state === "open") {
+                    part(0,0,0,.484,.328,.014,cover);
+                    for (const s of [-1,1]) {
+                        part(s*.119,0,.014,.229,.317,.036,white);
+                        for (let i=0; i<5; i++) part(s*.12,i*.042-.102,.05,.162,.007,.003,"#8a929c");
+                    }
+                    break;
+                }
                 part(0, 0, 0, 0.247, 0.322, 0.057, white);
                 part(-0.113, 0, 0, 0.029, 0.328, 0.066, cover);
                 part(0, 0, 0.057, 0.254, 0.328, 0.012, cover);
@@ -659,6 +897,11 @@
             part(0, 0, h, cap, cap, lip ? 0.056 : 0.036, lip ? "#c84662" : bottle ? "#4972a9" : white);
             break;
         }
+        case "gimbap":
+            part(0,0,0,.088,.088,.045,"#283632");
+            part(0,0,.045,.074,.074,.009,white);
+            part(0,0,.054,.035,.035,.007,"#dd8436");
+            break;
         case "cash":
             part(0, 0, 0, 0.211, 0.101, 0.009, color("#77b782"));
             part(0, 0, 0.009, 0.073, 0.061, 0.002, "#c2dab4");
@@ -688,7 +931,10 @@
         case "chopsticks":
             part(0, -0.023, 0, 0.275, 0.016, 0.016, "#8f9fa4");
             if (kind === "spoon") part(-0.114, -0.023, 0, 0.069, 0.061, 0.021, "#9daeb3");
-            else part(0, 0.023, 0, 0.275, 0.016, 0.016, "#8f9fa4");
+            else {
+                part(0, 0.023, 0, 0.275, 0.016, 0.016, "#8f9fa4");
+                if (state === "loaded") part(.126,0,-.019,.066,.062,.057,"#de5731");
+            }
             break;
         case "motorcycle":
         case "scooter":
@@ -931,7 +1177,9 @@
     function visibleAt(item, progress) {
         const end = item.visible !== false;
         const start = typeof item.fromVisible === "boolean" ? item.fromVisible : end;
-        return (start && progress < 1) || (end && progress > 0);
+        if (start === end) return end;
+        if (start) return progress < 1 && progress <= finite(item.endAt,1);
+        return item.startDelay == null ? progress > 0 : progress >= item.startDelay;
     }
 
     function rain(ctx, screen, seconds) {
@@ -958,6 +1206,13 @@
         const queue = [], labels = [];
         const rainOn = cut.rain ?? (stage.setting === "rain" || stage.rain);
         const hands = new Map();
+        // Reach towards a hidden object's known position before it clears
+        // its container, and withdraw empty hands after it is put away.
+        const concealed = (cut.props || []).filter(p =>
+            !visibleAt(p,progress) && cut.events?.some(e=>e.prop===p.id));
+        const targetsForArms = placed.concat(concealed.map(prop =>
+            ({prop,pose:propPose(prop,poses,progress,true)})));
+        const rigs = contactRig(cut,targetsForArms,poses,progress);
         const chairs = placed.filter(({ prop }) => prop.kind === "chair");
         view.site = stage.site;
         view.night = stage.setting === "room-night";
@@ -966,7 +1221,8 @@
             if (camera.device && prop.label===camera.device) continue;
             const point = view.project(pose.x, pose.y, pose.z);
             // Cut away the near wall so the camera can face in either direction.
-            if ((prop.cutaway || /^(board|door|glass-entry|window|shelf|mirror)$/.test(prop.kind)) &&
+            if (!(prop.kind==="door" && prop.stateAt!=null) &&
+                (prop.cutaway || /^(board|door|glass-entry|window|shelf|mirror)$/.test(prop.kind)) &&
                 !targets.has(prop.id) && point.depth < view.distance - 0.38) {
                 // Remove only a wall between the lens and its subject. Side
                 // panels must stay in the shot while the camera pans.
@@ -1027,7 +1283,7 @@
             const pose = poses.get(actor.id), point = eyePoint(actor);
             if (point.depth < 0.24) continue;
             const selected = targets.has(actor.id);
-            if (insert && insert.prop.holderId===actor.id && !insert.prop.fromHolderId &&
+            if (!rigs.has(actor.id) && insert && insert.prop.holderId===actor.id && !insert.prop.fromHolderId &&
                 insert.prop.fromZ<.1 && insert.prop.z>.7 && pose.activity==='bend') {
                 // In a floor insert, bring the wrist down before lifting the item.
                 // The lens sees the reaching arm rather than the back of the actor's head.
@@ -1044,10 +1300,10 @@
             }
             if (!selected) {
                 if (point.depth < .42) continue;
-                if (insert && Math.hypot(pose.x - insert.pose.x, pose.y - insert.pose.y) > 0.98) continue;
+                if (insert && !rigs.has(actor.id) && Math.hypot(pose.x - insert.pose.x, pose.y - insert.pose.y) > 0.98) continue;
                 // People crossing a sight line stay in the depth buffer. The
                 // camera plan handles foreground clearance, never a visibility toggle.
-                if (insert && !hands.has(actor.id) && point.depth < view.distance - 0.1 &&
+                if (insert && !rigs.has(actor.id) && !hands.has(actor.id) && point.depth < view.distance - 0.1 &&
                     Math.abs(point.x - screen.width / 2) < point.scale * 0.27) continue;
             }
             const chair = pose.seat > 0 && !pose.ground ? chairs.find(({ pose: c }) =>
@@ -1070,7 +1326,8 @@
             }
             const smile = selected && /smil|grin|laugh|미소|웃/.test(cut.action || "");
             const label = directedActor(ctx, queue, view, actor,
-                smile ? { ...pose, activity: pose.activity + " smile" } : pose, hand, chair, speaking);
+                smile ? { ...pose, activity: pose.activity + " smile" } : pose,
+                rigs.has(actor.id) ? null : hand, chair, speaking, rigs.get(actor.id));
             if (!insert && (selected || speaking || camera.mode === "wide" || camera.mode === "group")) labels.push(label);
         }
         drawDepthFaces(ctx, queue, screen);
@@ -1322,5 +1579,5 @@
         ctx.restore();
     }
 
-    window.StudioPrevisPlayer = { mount, drawStill, actorPose, propPose, cameraView };
+    window.StudioPrevisPlayer = { mount, drawStill, actorPose, propPose, cameraView, contactRig };
 })();

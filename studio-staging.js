@@ -59,19 +59,23 @@
       if(t)parts.get(id)[g.continuation_part-1]=t.end-t.start;
     }
     const out=[];
-    let prev,inventory,problem,firstGroup;
+    let prev,inventory,problem,firstGroup,previousCut;
     // Rebuild the same image numbering even when only a later group was selected.
     // A new portrait is appended after all earlier boards; old tags never shift.
     for(const p of plans){
       const g=lookup.get(p.id);
       if(!g || prev!==g.scene_id){
-        prev=g?.scene_id;inventory=new Map();firstGroup=new Map();problem='';
+        prev=g?.scene_id;previousCut=null;inventory=new Map();firstGroup=new Map();problem='';
       }
       if(selected.has(p.id))out.push(p);
       try{
         if(problem)throw Error(problem);
         if(!g||!plan)throw Error('검토한 프리비즈가 없어 생성할 수 없습니다.');
         const board=stageEntries(g,p,plan,cuts,parts);
+        const audit=root.StudioStageText.audit(board,previousCut,g.adaptive!==false);
+        previousCut=board.entries.at(-1).cut;
+        p.previsAudit=audit;
+        p.errors.push(...audit.errors.map(msg=>'프리비즈 자체 검수 · '+msg));
         const photos=photosFor(board.scene,p.refs);
         const aliases=new Map(),locs=new Set(),used=new Set();
         const bind=(key,r)=>{
@@ -119,7 +123,9 @@
           'The following reviewed staging overrides conflicting camera, position and movement notes. Keep screen direction, eyelines, paths, handedness and prop marks. No mirroring, resets or unmotivated jumps. Keep all scripted dialogue and timing.',
           'Use unbranded objects. Do not copy optional bags or hand props from character sheets. Use only the scripted props, owners and positions. Prop references specify appearance only. Do not reproduce studio backdrops or add objects. Keep the scripted lettering exact, only on the designated object.',
           ...(g.scene_id==='E2-1-S01'?["The bag on the chair belongs to Trang. Adele does not wear or carry a shoulder bag."]:[]),
-          ...(g.scene_id==='E2-1-S02'?['Only the laptop by the restroom has the label 김 선생님. Leave the other laptops unlabelled.']:[]),
+          ...(g.scene_id==='E2-1-S02'?[p.refs.some(r=>r.category==='prop'&&r.label.includes('김 선생님'))?
+            'Only the laptop by the restroom has the label 김 선생님. Leave the other laptops unlabelled.':
+            'Both the chair laptop and the far tabletop laptop are blank and unlabelled.']:[]),
           ...(g.scene_id==='E2-1-S05'?['Use one logo-free World Cup style football throughout.']:[]),
           root.StudioStageText.describe(board.scene,board.entries)];
         const tail=root.StudioPromptFinish?.instructions;

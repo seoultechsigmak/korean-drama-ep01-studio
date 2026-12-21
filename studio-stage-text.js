@@ -62,7 +62,7 @@
       mark.y+=(h.y-mark.y)*lift;
       mark.z=(.35+h.gait*.25)*(1-lift)+(1.82-.35*h.seat)*lift;
     }
-    return {t,positions,props,aim:tuple(...aim),order,tracking:!!focus};
+    return {t,view,cast,positions,props,aim:tuple(...aim),order,tracking:!!focus};
   }
 
   const nameOf = (cut,id) => cut.cast.find(a=>a.id===id)?.name || cut.props.find(p=>p.id===id)?.label;
@@ -160,6 +160,7 @@
       }
       for(const prop of cut.props){
         if(prop.type==='fixture')continue;
+        if(cut.authored && cut.sceneId==='E2-1-S02' && cut.number<28 && prop.label==='선생님노트북')continue;
         const enter=!active(prop,from), leave=!active(prop,to);
         if(enter && leave)continue;
         const start=objectState(cut,prop,a,true), end=objectState(cut,prop,b,false);
@@ -178,16 +179,125 @@
     return lines.join('\n');
   }
   // Each cue is accounted for, including every CONTINUE within one delivered file.
-  function actionBeat({cut:c, index, from, to}) {
+  const relevant = ({cut,from=0,to=1}) => (cut.events||[]).filter(e=>
+    (e.at>=from && (e.at<to || to===1)) || !Number.isFinite(e.at) || e.at<0 || e.at>1);
+  const actorName = (c,id) => c.cast.find(a=>a.id===id)?.name;
+  const inFrame=p=>p && p.depth>=.24 && p.x>=0 && p.x<=1600 && p.y>=0 && p.y<=900;
+  const isChange=o=>o.type!=='fixture' && Object.hasOwn(o,'fromHolderId') &&
+    (o.fromHolderId||null)!==(o.holderId||null);
+  // Test the same 16:9 projection the player and the submitted JPEG use.
+  // Centre tests do not establish freedom from occlusion. The final video
+  // reviewer must still witness the hands and surfaces on both sides.
+  function audit({scene,entries}, previous, adaptive=true){
+    const errors=[], notes=[];
+    let checkpoints=0, transfers=0, samples=0;
+    for(const entry of entries){
+      const {cut:c,from=0,to=1,start,end}=entry;
+      const label='C'+String(c.number).padStart(2,'0')+' · ';
+      const fail=msg=>errors.push(label+msg);
+      if(!c.camera || ![start,end,c.camera.fov,c.camera.yaw,c.camera.pitch].every(Number.isFinite) ||
+          !(c.camera.fov>0 && c.camera.fov<180 && end>start)) {
+        fail('카메라 또는 시간 정보 누락');continue;
+      }
+      if(c.minSeconds && end-start+.001<c.minSeconds*(to-from))fail('필수 동작 시간이 '+c.minSeconds+'초보다 짧습니다.');
+      if(adaptive && entry.index===1 && (c.joinPrevious || previous?.joinNext))fail('연속 동작 중간에서 묶음이 나뉩니다.');
+      if(previous?.id===c.id && from===0)fail('직전 컷 반복');
+      if(previous && previous.id!==c.id && Number.isFinite(previous.end) && Number.isFinite(c.start) &&
+          c.start<previous.end-.001)fail('직전 컷과 시간 순서가 맞지 않습니다.');
+      const prior=new Map((previous?.props||[]).map(p=>[p.id,p]));
+      const poses=new Map(), hands=new Map(), moves=[], seen=new Set();
+      const at=t=>{
+        if(!poses.has(t)){poses.set(t,snapshot(scene,c,t));samples++;}
+        return poses.get(t);
+      };
+      for(const a of [...c.cast,...c.props]){
+        if(!a.id||seen.has(a.id))fail('중복되거나 누락된 인물·소품 식별자');
+        seen.add(a.id);
+      }
+      for(const o of c.props){
+        if(o.type==='fixture')continue;
+        const p=prior.get(o.id);
+        if(p && previous.id!==c.id && Object.hasOwn(o,'fromHolderId') &&
+          (p.holderId||null)!==(o.fromHolderId||null) && p.visible!==false && o.fromVisible!==false)
+          fail(o.label+'의 이전 소유자와 시작 소유자가 다릅니다.');
+        for(const id of [o.holderId,o.fromHolderId])if(id && !actorName(c,id))fail(o.label+'의 소유자 누락');
+        if(o.holderId && o.visible!==false && !o.attachPoint){
+          for(const side of o.hand==='both'?['left','right']:[o.hand||'right']){
+            const key=o.holderId+'/'+side;
+            if(hands.has(key))fail(actorName(c,o.holderId)+'의 같은 손에 '+hands.get(key)+'·'+o.label+' 중복');
+            hands.set(key,o.label);
+          }
+        }
+        if(isChange(o)){
+          transfers++;
+          if(o.fromVisible!==false && o.visible!==false)moves.push(o);
+        }
+      }
+      const events=relevant(entry);
+      for(const e of events){
+        checkpoints++;
+        const o=c.props.find(p=>p.id===e.prop);
+        if(!Number.isFinite(e.at) || !(from<=e.at&&e.at<=to) || !/^[a-z][a-z_-]*$/i.test(e.kind) ||
+           !e.detail?.trim() || (e.actor&&!actorName(c,e.actor)) || (e.to&&!actorName(c,e.to)) ||
+           (e.prop&&!o) || (!e.actor&&!o) || (e.kind==='handoff' && (!e.actor||!e.to||!o||e.actor===e.to))){
+          fail('필수 동작의 시각·대상·인계 정보 누락'); continue;
+        }
+        if(o && !['point','entry','exit','gesture'].includes(e.kind)){
+          const s=at(e.at), p=s.props.get(o.id);
+          // Fixtures are measured from the floor. Test the handle, not the sill.
+          const z=p.z+(o.type==='fixture' ? Math.min(1,(o.height||0)*.5) : 0);
+          // Distances are from the root of the block figure. Include torso
+          // lean and half the object's width, but reject a remote grip.
+          if(o.type!=='fixture' && !['fall','exit','show'].includes(e.kind)){
+            for(const id of [e.actor,e.to].filter(Boolean)){
+              const a=s.cast.get(id);
+              if(!a || Math.hypot(a.x-p.x,a.y-p.y)>1.15+(o.width||0)/2)
+                fail(o.label+'에 '+actorName(c,id)+'의 손발이 닿기 어려운 거리입니다.');
+            }
+          }
+          if(!active(o,e.at) || !inFrame(s.view.project(p.x,p.y,z)))
+            fail(o.label+' '+time(entry,e.at)+' 접촉 지점이 화면 밖입니다.');
+        }
+        if(!o && e.actor && !['entry','exit'].includes(e.kind)){
+          const a=c.cast.find(v=>v.id===e.actor);
+          if(!active(a,e.at))fail(a.name+'의 동작 시점에 인물이 없습니다.');
+        }
+      }
+      for(let i=0;i<=20;i++){
+        if(!moves.length && ![0,10,20].includes(i))continue;
+        const t=from+(to-from)*i/20, s=at(t);
+        for(const o of moves){
+          const p=s.props.get(o.id);
+          if(!inFrame(s.view.project(p.x,p.y,p.z))){
+            const msg=o.label+'의 이동 경로가 화면 밖입니다.';
+            if(!errors.includes(label+msg))fail(msg);
+          }
+        }
+      }
+      if(!c.blackout && c.camera.mode!=='insert' && ![...poses.values()].some(s=>s.order) &&
+          c.cast.some(a=>a.visible!==false))notes.push(label+'인물 대신 세부 구도를 쓰는 컷인지 확인');
+      previous=c;
+    }
+    return {version:'preflight-v1',checked:entries.length,checkpoints,transfers,samples,
+      errors:[...new Set(errors)],notes,passed:!errors.length};
+  }
+  function actionBeat(entry) {
+    const {cut:c, index, from=0, to=1}=entry;
     const clean = text => String(text||'').replace(/^Action from the script \(silent\):\s*/i,'')
       .replace(/@(IMAGE|AUDIO|VIDEO)\d+/gi,'').replace(/[\r\n|]+/g,' ').trim();
     const action = clean(c.action || c.cue).replace(/^“(.+)”\.$/,'$1');
     const beat = [action || 'Preserve the directed pose and timing.'];
     if (from>0 || to<1) beat.push('only the marked interval of this continuing action, no restart');
+    const events=relevant(entry);
+    for(const e of events){
+      const subject=[actorName(c,e.actor),e.hand,nameOf(c,e.prop),e.to?'→ '+actorName(c,e.to):''].filter(Boolean).join(' ');
+      beat.push('[Beat '+time(entry,e.at)+' '+e.kind+'] '+subject+' — '+clean(e.detail));
+    }
     const support = (p,owner,hand) => owner
       ? (nameOf(c,owner)||owner)+' '+(p.attachPoint||((hand||'right')+' hand')) : 'support';
     for (const p of c.props) {
       if (p.type==='fixture' || (!active(p,from) && !active(p,to))) continue;
+      if(events.some(e=>e.prop===p.id && e.kind!=='point'))continue;
       const prior = Object.hasOwn(p,'fromHolderId') ? p.fromHolderId : p.holderId;
       const a = support(p,prior,p.fromHand||p.hand), b = support(p,p.holderId,p.hand);
       // A curved interpolation is also used when setting a cup down.
@@ -222,5 +332,5 @@
       'MOTION CHECKS v1', ...rows, 'END MOTION CHECKS'
     ].join('\n');
   }
-  globalThis.StudioStageText={describe,motionChecks};
+  globalThis.StudioStageText={describe,motionChecks,audit};
 })();

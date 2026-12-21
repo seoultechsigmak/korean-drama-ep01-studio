@@ -18,8 +18,12 @@ const draft = input => StudioEpisodeBuilder.build({...input, assets}).data;
 const episodes = {'1-1': model, ...model.episode_data};
 for (const source of model.initialSources) episodes[source.number] = draft(source);
 
+require('./studio-legacy-stage.js');
+require('./studio-episode3-previs.js');
+for(const k of ['1-1','1-2'])episodes[k].review_plan=StudioLegacyStage.build(episodes[k],k);
+episodes['2-3'].previs_plan=StudioEpisode3Previs.build(episodes['2-3']);
 let groupCount = 0, shotCount = 0;
-for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':97, '2-2':103, '2-3':62})) {
+for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':101, '2-2':105, '2-3':62})) {
   const episode = episodes[key];
   let count = 0;
   for (const [i, group] of episode.team_prompt_groups.entries()) {
@@ -45,8 +49,8 @@ for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':97, '2-
   assert.equal(count, expected, key);
   shotCount += count;
 }
-assert.equal(groupCount, 74);
-assert.equal(shotCount, 466);
+assert.equal(groupCount, 96);
+assert.equal(shotCount, 472);
 
 const legacy = episodes['1-1'];
 const original = StudioShotPlan.build(legacy, '1-1', legacy.team_prompt_groups[0]);
@@ -124,8 +128,8 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     const approved = StudioVariants.plans(data,episode,old,old,g=>g);
     if(episode==='2-1'){
       assert.equal(approved.flatMap(p=>p.shots).length,98);
-      assert.equal(previousJobs.flatMap(p=>p.shots).length,97);
-      assert.equal(jobs.flatMap(p=>p.shots).length,97);
+      assert.equal(previousJobs.flatMap(p=>p.shots).length,limit===30?98:97);
+      assert.equal(jobs.flatMap(p=>p.shots).length,101);
     }
     assert.deepEqual(old.flatMap(g=>g.shot_ids),groups.flatMap(g=>g.shot_ids));
     assert.deepEqual(old.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]),
@@ -206,31 +210,31 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     }
   }
 }
-assert.deepEqual(stats[45],{groups:83, shots:466, linked:52});
-assert.deepEqual(stats[30],{groups:100, shots:468, linked:69});
+assert.deepEqual(stats[45],{groups:121, shots:472, linked:90});
+assert.deepEqual(stats[30],{groups:128, shots:473, linked:97});
 const durations = (ep,limit,scene,api=StudioVariants.groups) => api(episodes[ep],ep,limit)
   .filter(g=>g.scene_id.endsWith('-S'+scene)).map(g=>g.generation_seconds);
-assert.deepEqual(durations('2-1',45,'01',StudioVariants.frontGroups),[43.6,27.8]);
-assert.deepEqual(durations('2-1',45,'06'),[34.8,15.3]);
-assert.deepEqual(durations('2-1',30,'06'),[27.4,22.7]);
+assert.deepEqual(durations('2-1',45,'01',StudioVariants.frontGroups),[41.1,36.3]);
+assert.deepEqual(durations('2-1',45,'06'),[13.6,10,9.2,12.4,12.6]);
+assert.deepEqual(durations('2-1',30,'06'),[13.6,10,9.2,12.4,12.6]);
 for (const limit of [30,45]) {
-  assert.deepEqual(durations('2-1',limit,'06',StudioVariants.oldGroups),[23.8,26.3]);
+  assert.deepEqual(durations('2-1',limit,'06',StudioVariants.oldGroups),[27.2,27.6]);
   const current=StudioVariants.groups(episodes['2-1'],'2-1',limit);
   const exit=current.at(-1);
-  assert.equal(exit.continues_camera,false);
+  assert.equal(exit.continues_camera,true);
   const glasses=current.find(g=>g.shot_ids.includes('E2-1-S01-C09'));
   assert.deepEqual(glasses.shot_ids,['09','10','11','12'].map(i=>'E2-1-S01-C'+i));
   assert.deepEqual(glasses.motion,{level:'complex',target:15,exception:false});
-  assert.equal(glasses.generation_seconds,10.1);
+  assert.equal(glasses.generation_seconds,12.1);
   const cafe=current.filter(g=>g.scene_id==='E2-1-S02');
-  assert.deepEqual(cafe.map(g=>g.motion.level),['handoff','handoff','dialogue','movement']);
-  assert.ok(cafe[0].shot_ids.includes('E2-1-S02-C06'));
-  assert.ok(cafe[1].shot_ids.includes('E2-1-S02-C11'));
-  assert.ok(cafe[3].shot_ids.includes('E2-1-S02-C30')&&cafe[3].shot_ids.includes('E2-1-S02-C33'));
+  assert.deepEqual(cafe.map(g=>g.motion.level),['handoff','complex','complex','complex','movement','movement','complex']);
+  assert.ok(cafe[1].shot_ids.includes('E2-1-S02-C06'));
+  assert.ok(cafe[2].shot_ids.includes('E2-1-S02-C11'));
+  assert.ok(cafe[5].shot_ids.includes('E2-1-S02-C28')&&cafe[5].shot_ids.includes('E2-1-S02-C31'));
   assert.deepEqual(cafe.flatMap(g=>g.nativeSpeakers),['직원']);
-  assert.equal(cafe[0].text.match(/^Spoken once by 직원: /gm).length,2);
+  assert.equal(cafe[1].text.match(/^Spoken once by 직원: /gm).length,2);
   const shop=StudioVariants.groups(episodes['2-2'],'2-2',limit).filter(g=>g.speakers.includes('점원'));
-  assert.equal(shop.length,limit===30?1:2);
+  assert.equal(shop.length,1);
   for(const g of shop)assert.equal(g.nativeSpeakers.includes('점원'),shop.length===1);
 }
 // Stage directions are authoritative. Talking about an action does not

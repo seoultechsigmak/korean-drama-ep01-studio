@@ -537,7 +537,7 @@
         line?.continues && 'Carry the original cadence across the boundary.',
         'END STATE: ' + endState(cut,positions.closing) + '.',
         last && stage.end + '–' + total + 's — FINAL HOLD. Lock the camera through the last second.',
-        last && cut.blackout && 'Post-edit only, after the hold: add the scripted Trang’s Seoul Soul logo and cut to black.',
+        last && cut.blackout && 'Keep this same live framing until the end. No graphics, overlays or fade.',
         last && !cut.blackout && closingBlack.test(stage.sourceAction) && 'Post-edit only: cut to black after the hold.',
       ].filter(Boolean).join('\n');
     });
@@ -580,9 +580,11 @@
     const intervals=shots.map((shot,i)=>{
       const turn=Boolean(shot.turnId && shots[i-1]?.turnId===shot.turnId);
       const lines=shot.item.conti.dialogue;
-      const direction=shot.sourceAction+' '+(previsCuts.get(shot.item.id)?.action||'');
-      return {ms:shot.ticks*100,level:motion.classify(direction,lines.length>0),
-        held:shot.item.conti.same_camera,turn,word:turn&&!shots[i-1].sentenceEnd,
+      const cut=previsCuts.get(shot.item.id);
+      const direction=shot.item.conti.content+' '+(cut?.action||'');
+      return {ms:shot.ticks*100,level:motion.classify(direction,lines.length>0,cut),
+        locked:!!(cut?.joinPrevious || i && previsCuts.get(shots[i-1].item.id)?.joinNext),
+        held:shot.item.conti.same_camera,settled:!turn,turn,word:turn&&!shots[i-1].sentenceEnd,
         voices:lines.flatMap(line=>line.speakers)};
     });
     const batches = mode==='motion'
@@ -599,7 +601,7 @@
       const ticks = segment.reduce((sum, shot) => sum + shot.ticks, 0);
       const text = videoPrompt(scene, segment, references, previsCuts, finish, leadOutTicks, maxSeconds);
       groups.push({
-        id, scene_id: scene.id, scene_title: scene.title,
+        id, scene_id: scene.id, scene_title: scene.title, adaptive:mode==='motion',
         motion:motion.describe(intervals.slice(start,end),maxSeconds,(ticks+leadOutTicks)/10,mode==='motion'),
         display_name: 'S#' + scene.scene_number + ' · 생성 초안 ' + batch,
         shot_ids: segment.map(shot => shot.item.id), text, text_url: null,
@@ -642,10 +644,10 @@
         scene.blockingNotes = ['Keep the rain visible beyond the library entrance. As they leave, 트랑 and 시우 share one umbrella. Follow the scripted reveal of the umbrella.'];
       }
       if (scene.shortTitle === '과기대 근처 카페 / 낮' && parsed.notes.some(n => n.includes('아델과 루카스와 좀 떨어져'))) {
-        scene.blockingNotes = ['Keep the students at their own table. The separate table and chair they point to are across the café, beyond arm’s reach. Keep the labelled teacher’s laptop by the restroom. The unattended laptop and phone stay on the other two tables.'];
+        scene.blockingNotes = ['Keep the students at their own table. The separate table and chair they point to are across the café, beyond arm’s reach. The laptop on the chair and the laptop on the other table have plain blank lids. The phone stays on its own table.'];
       }
       if (scene.shortTitle.startsWith('에필로그') && parsed.notes.some(n => n.includes('멀리 있는 가방'))) {
-        scene.blockingNotes = ['Outside the library, 트랑 and 나디아 sit side by side in the selfie frame. Keep 나디아’s bag on a distant chair in sight. 트랑 points across to it on the scripted cue.'];
+        scene.blockingNotes = ['Outside the library, 트랑 and 나디아 sit side by side in the selfie frame. Include the chair immediately to 나디아’s right with her bag within reach from the start. Keep doorway, planters, paving and framing fixed. 트랑 points without moving seats.'];
       }
     }
     const episodeTitle = String(title ?? '').trim() || parsed.detectedTitle;
@@ -684,6 +686,30 @@
     if (!director) throw new Error('프리비즈 연출 파일을 불러오지 못했습니다. 새로고침해 주세요.');
     const previs = director.build(data);
     const previsCuts = new Map((previs?.cuts || []).map(cut => [cut.id, cut]));
+    // Retime the shared script clock once, before either edition is partitioned.
+    // A contact may need more time than the line spoken during it.
+    if(previs.cuts.some(c=>c.minSeconds>c.duration)){
+      const events=new Map(audioEvents.map(e=>[e.id,e]));
+      let now=0;
+      for(const {scene,shots} of scenePlans){
+        const anchor=now;
+        for(const shot of shots){
+          const item=shot.item, cut=previsCuts.get(item.id);
+          shot.ticks=Math.max(shot.ticks,Math.ceil(10*(cut.minSeconds||0)));
+          const start=now/10, end=(now+=shot.ticks)/10;
+          for(const obj of [item,cut])Object.assign(obj,{start,end,duration:shot.ticks/10});
+          for(const line of item.conti.dialogue){
+            const event=events.get(line.id);
+            if(!event.retimed){event.start=start;event.retimed=true;}
+            event.end=end;
+            Object.assign(line,{start,end});
+          }
+        }
+        items.find(i=>i.id===scene.id).duration=(now-anchor)/10;
+      }
+      for(const e of audioEvents)delete e.retimed;
+      data.episode_duration=now/10;
+    }
     data.previs_plan = previs || null;
     const designed = previs.scenes.filter(s => s.authored).length;
     data.previs_note = (designed ? '씬별 연출 설계 '+designed+'개 · ' : '') +

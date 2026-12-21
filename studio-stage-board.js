@@ -23,9 +23,16 @@
     let moving = ['push', 'pull', 'pan'].includes(cam.motion)
       || ['TargetX', 'TargetY', 'TargetZ'].some(key => changed(cam, key));
     for (const [progress] of cam.path || []) add(progress);
+    for (const event of cut.events || []) {
+      add(event.at);
+      moving = true;
+    }
     if (cam.path?.length) moving = true;
     for (const item of [...cut.cast, ...cut.props]) {
       if (item.visible === false && !item.fromVisible) continue;
+      for (const [t] of item.path || []) add(t);
+      if (item.path?.length) moving = true;
+      if (item.stateAt !== undefined) add(item.stateAt);
       const travel = dimensions.some(key => changed(item, key));
       const gesture = /reach|point|bend|wave|gesture|embrace|tap|pick|offer|give|walk|run/.test(item.activity || '');
       const transfer = !!item.arcHeight || changed(item, 'HolderId') || changed(item, 'Hand');
@@ -34,7 +41,7 @@
         const begin = item.startDelay ?? 0, end = item.endAt ?? 1;
         add(begin);
         add(end);
-        if (transfer || gesture || changed(item, 'X') || changed(item, 'Y'))
+        if (!cut.events?.length && !item.path && (transfer || gesture || changed(item, 'X') || changed(item, 'Y')))
           add((begin + end) / 2);
       }
       if (cam.overlay && cam.subjectIds.includes(item.id) && item.points?.length > 1) {
@@ -49,20 +56,30 @@
     return moving ? [from, ...[...marks].sort((a, b) => a - b), to] : [(from + to) / 2];
   }
 
+  const phaseNames = {pickup:'집기',grip:'잡기',release:'놓기',place:'배치',handoff:'인계',contact:'접촉',
+    stop:'정지',open:'열기',close:'닫기',bite:'섭취',sip:'마심',store:'수납',point:'지목',fall:'낙하',
+    embrace:'접촉',entry:'입장',gesture:'동작',load:'집기',lift:'들기',receive:'받기',support:'지지'};
   function panels(scene, entries) {
     if (!scene || !entries?.length) throw Error('구도표에 필요한 씬과 컷을 확인하세요.');
     return entries.flatMap(({cut, start, end, index, from = 0, to = 1}) => {
       if (!cut?.camera || cut.sceneId !== scene.id || !Number.isInteger(index) || index < 1 ||
           ![start, end, from, to].every(Number.isFinite) || end <= start || from < 0 || to > 1 || from >= to)
         throw Error('프리비즈 구간과 생성 시간을 확인하세요.');
-      const times = samples(cut, from, to);
+      // The player can preview an editorial fade. The generation reference
+      // must keep both hosts and the fixed set visible through the live hold.
+      const live=cut.blackout && cut.sceneId==='E2-1-S06' ? {...cut,blackout:false} : cut;
+      const times = samples(live, from, to);
       return times.map((progress, i) => {
         const single = times.length === 1;
         const elapsed = start + (end - start) * (progress - from) / (to - from);
-        const label = String(index).padStart(2, '0') + (single ? '' : String.fromCharCode(65 + i));
+        let suffix = '';
+        for (let n = single ? 0 : i+1; n > 0; n = Math.floor((n-1)/26))
+          suffix = String.fromCharCode(65 + (n-1)%26) + suffix;
+        const label = String(index).padStart(2, '0') + suffix;
         const stamp = (single ? start.toFixed(2) + '–' + end.toFixed(2) : elapsed.toFixed(2)) + 's';
-        const phase = single ? '' : i === 0 ? '시작' : i === times.length - 1 ? '끝' : '진행';
-        return {cut, progress, label, stamp, phase};
+        const event = cut.events?.find(e => e.at === progress);
+        const phase = phaseNames[event?.kind] || (single ? '' : i === 0 ? '시작' : i === times.length - 1 ? '끝' : '진행');
+        return {cut:live, progress, label, stamp, phase};
       });
     });
   }
@@ -126,5 +143,5 @@
     tile.width = tile.height = 0;
     return canvas;
   }
-  globalThis.StudioStageBoard = {render};
+  globalThis.StudioStageBoard = {render, panels};
 })();

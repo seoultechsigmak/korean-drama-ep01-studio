@@ -111,10 +111,11 @@ function checkMotion(p) {
 }
 for (const n of [30,45]) {
   const byScene=scene=>make('2-1',n).filter(p=>p.scene===scene).map(checkMotion).join('\n');
-  assert.match(byScene(1),/안경케이스 gravity, continuous path/);
+  assert.match(byScene(1),/release\] 트랑 left 안경케이스 .*falls freely/);
   assert.doesNotMatch(byScene(1),/필통 [^·\n]*gravity/);
-  assert.match(byScene(2),/홍차 직원 left hand → support, surface contact before letting go/);
-  assert.match(byScene(2),/라떼 직원 right hand → 아델 right hand, handoff, receiving grip before release/);
+  assert.match(byScene(2),/place\] 직원 left 홍차/);
+  assert.match(byScene(2),/pickup\] 직원 left 홍차 .*handoff\] 직원 left 홍차 → 트랑/);
+  assert.match(byScene(2),/handoff\] 직원 right 라떼 → 아델 .*release\] 직원 right 라떼/);
   for(const k of Object.keys(data))for(const build of [StudioVariants.oldGroups,StudioVariants.frontGroups]){
     const gs=build(data[k],k,n);
     for(const p of StudioAssets.directions(data[k],StudioVariants.plans(data[k],k,gs,gs,g=>g))){
@@ -132,6 +133,9 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
     assert.deepEqual(p.errors,[],p.id);
     checkMotion(p);
     assert.deepEqual(p.motion,all[i].motion,p.id);
+    assert.ok(p.previsAudit.passed && p.previsAudit.version==='preflight-v1',p.id);
+    assert.equal(p.previsAudit.checked,all[i].shot_ids.length);
+    assert.equal(p.previsAudit.checkpoints,(p.prompt.match(/\[Beat /g)||[]).length);
     assert.ok(p.duration<=p.motion.target && !p.motion.exception,p.id);
     assert.deepEqual(p.previousCuts,p.previousId ? prev.shots : undefined,p.id);
     for(const owner of [p,all[i]])for(const r of owner.refs||owner.references){
@@ -192,10 +196,18 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
       if(!note.includes('hold camera')&&!camera.path)assert.ok(note.includes('yaw '+camera.yaw+'°'),note);
     }
     if(k==='2-1'&&p.scene===2&&p.sequence===1){
-      assert.match(p.prompt,/yaw 72° pitch 5° FOV 39°/);
-      assert.match(p.prompt,/직원 \(2.15,5.19\)→\(4.92,4.74\)/);
+      assert.match(p.prompt,/yaw 0° pitch 21° FOV 56°/);
+      assert.match(p.prompt,/직원 \(3.56,4.93\)→\(4.54,4.49\)/);
+      assert.match(p.prompt,/홍차 직원 left hand .*→\(4.34,3.78,0.87\)/);
+    }
+    if(k==='2-1'&&p.scene===2&&p.sequence===2){
       assert.match(p.prompt,/라떼 직원 right hand .*→아델 right hand/);
       assert.doesNotMatch(p.prompt,/Place the unattended laptop near the restroom/);
+    }
+    if(k==='2-1'&&p.scene===2){
+      const revealed=entries.at(-1).cut.number>=28;
+      assert.equal(images.some(r=>r.category==='prop'&&r.label.includes('김 선생님')),revealed);
+      assert.equal(p.prompt.includes('김 선생님'),revealed);
     }
     if(k==='2-1'&&p.scene===5)assert.ok(images.some(r=>r.locationPhoto==='운동장벤치'));
     if(k==='1-2'&&p.scene===5)assert.ok(images.some(r=>r.lookupTitle==='생활관 앞'));
@@ -218,7 +230,40 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   const yaw=c.camera.yaw;c.camera.yaw+=.25;
   assert.notEqual(make(k,n,[first])[0].prompt,plans[0].prompt);c.camera.yaw=yaw;
 }
-assert.equal(total,183);
+assert.equal(total,249);
+for(const n of [30,45]){
+  const all=make('2-1',n);
+  const boardFor=(scene,no)=>all.filter(x=>x.scene===scene).map(p=>p.refs.find(r=>r.previsSheet&&!r.inherited).board)
+    .find(b=>b.entries.some(e=>e.cut.number===no));
+  assert.deepEqual(boardFor(3,5).entries.map(e=>e.cut.number),[5,6,7,8,9]);
+  const pitch=boardFor(5,9);
+  assert.deepEqual(pitch.entries.map(e=>e.cut.number),[9,10,11]);
+  assert.equal(pitch.entries[0].end,6.5);
+  assert.deepEqual(pitch.entries[0].cut.events.map(e=>e.kind),
+    ['pickup','place','release','contact','contact','contact','stop']);
+  const atGate=boardFor(6,17);
+  assert.equal(atGate.entries.at(-1).cut.blackout,true);
+  assert.ok(!StudioStageBoard.panels(atGate.scene,atGate.entries).some(f=>f.cut.blackout));
+  assert.ok(all.filter(p=>p.scene===6).every(p=>!/distant chair|add the scripted|cut to black/i.test(p.prompt)));
+  for(const [board,breakIt,why] of [
+    [pitch,b=>b.entries[0].end=2.5,/시간/],
+    [pitch,b=>b.entries[0].cut.camera.targetX+=100,/화면 밖/],
+    [pitch,b=>b.entries[0].cut.events[0].actor='unknown',/누락/],
+    [pitch,b=>b.entries[0].cut.events[0].at=1.5,/누락/],
+    [pitch,b=>b.entries[1].cut.cast.splice(0),/누락/],
+    [pitch,b=>b.entries[0].cut.joinPrevious=true,/연속 동작/],
+    [boardFor(2,6),b=>{
+      const cut=b.entries.find(e=>e.cut.number===6).cut;
+      const cup=cut.props.find(p=>p.label==='라떼');
+      Object.assign(cut.props.find(p=>p.label==='홍차'),{holderId:cup.holderId,hand:cup.hand});
+    },/중복/]
+  ]){
+    const bad=structuredClone(board);breakIt(bad);
+    const a=StudioStageText.audit(bad);
+    assert.equal(a.passed,false,String(why));
+    assert.match(a.errors.join(' '),why);
+  }
+}
 // Both shot boundaries and the timed boards must follow the selected layout,
 // even when the user requests just the second job of a scene.
 for(const limit of [30,45]) {
@@ -226,14 +271,14 @@ for(const limit of [30,45]) {
   const previous=StudioVariants.oldGroups(ep,'2-1',limit);
   const jobs=StudioVariants.plans(ep,'2-1',previous,previous,g=>g);
   const [first,second]=jobs.filter(p=>p.scene===6);
-  assert.deepEqual(first.shots,[{num:1,start:0,end:22.8}]);
+  assert.deepEqual(first.shots,[{num:1,start:0,end:26.2}]);
   assert.deepEqual(second.previousCuts,first.shots);
   const selected=previous.find(g=>g.id===second.id);
   const [single]=StudioVariants.plans(ep,'2-1',previous,[selected],g=>g);
   assert.deepEqual(copy(single),copy(second));
   const [next]=make('2-1',limit,groups('2-1',limit).filter(g=>g.id===second.id));
   assert.notDeepEqual(next.previousCuts,second.previousCuts);
-  assert.equal(next.previousCuts.at(-1).end,limit===30?26.4:33.8);
+  assert.equal(next.previousCuts.at(-1).end,12.6);
   assert.deepEqual(next.errors,[]);
 }
 for(const n of [30,45]) {

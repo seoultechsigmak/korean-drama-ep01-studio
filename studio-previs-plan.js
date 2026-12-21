@@ -612,20 +612,67 @@
     }
   }
 
+  // Dolly back only as far as necessary to keep the contact and the
+  // travelling object inside 16:9. One adjustment per uninterrupted setup.
+  function frameInteractions(cuts) {
+    const setups=[];
+    for(const cut of cuts){
+      if(!cut.camera.held||!setups.length) setups.push([]);
+      setups.at(-1).push(cut);
+    }
+    for(const setup of setups){
+      let required=0;
+      for(const cut of setup){
+        const cam=cut.camera;
+        if(cam.path || cam.distance!=null || !Number.isFinite(cam.span))continue;
+        const project=optics(cam),zoom=(cam.zoom||1)*(/push|pull/.test(cam.motion)?1.08:1);
+        const include=(x,y,z,pad=.065)=>{
+          const {u,v,near}=project(x,y,z);
+          const span=near+zoom*Math.max(Math.abs(u)+pad,Math.abs(v)+pad*16/9)/.46;
+          if(Number.isFinite(span))required=Math.max(required,span);
+        };
+        for(const p of cut.props){
+          const changed=p.fromVisible && p.visible && p.fromHolderId!==p.holderId && (p.fromHolderId||p.holderId);
+          const event=(cut.events||[]).some(e=>e.prop===p.id && e.kind!=='point');
+          if(p.type==='fixture' || (!event && !changed && !p.path))continue;
+          const size=p.kind==='ball'?.14:p.kind==='tray'?.22:p.kind==='book'?.125:.075;
+          const height=p.kind==='ball'?.135:p.kind==='cup'?.09:.025;
+          const points=p.path||[[0,p.fromX,p.fromY,p.fromZ],[1,p.x,p.y,p.z]];
+          for(const [,x,y,z] of points){
+            include(x,y,z);
+            include(x,y,z+height,size);
+          }
+          if(p.arcHeight)include((p.fromX+p.x)/2,(p.fromY+p.y)/2,(p.fromZ+p.z)/2+p.arcHeight+height,size);
+        }
+        for(const e of cut.events||[]){
+          if(e.prop || !e.to)continue;
+          const partner=cut.cast.find(a=>a.id===e.to);
+          if(partner)include(partner.x,partner.y,eyeHeight(partner.pose)-.2,.19);
+        }
+      }
+      if(required>0)for(const cut of setup){
+        cut.camera.span=Math.max(cut.camera.span,Math.ceil(required*100)/100);
+      }
+    }
+    return cuts;
+  }
+
   function setProp(prop,value,cast) {
     prop.visible=value!==false;
     prop.holderId=null;
     if(Array.isArray(value)) [prop.x,prop.y,prop.z=0]=value;
     if(typeof value==='string') prop.holderId=cast.find(a=>a.name===value)?.id??null;
   }
-  function follow(props,cast,prior=[],before=[]) {
+  function follow(props,cast,prior=[],before=[],chosen={}) {
     // Reserve surviving grips before allocating a newly picked up object.
     // The order of props in a score must never cause a hand swap.
     const occupied=new Map();
     for(const [i,p] of props.entries()){
-      if(!p.holderId || p.attachPoint || p.holderId!==prior[i]?.holderId)continue;
+      if(!p.holderId || p.attachPoint)continue;
+      if(chosen[p.label])p.hand=chosen[p.label];
+      else if(p.holderId!==prior[i]?.holderId)continue;
       if(!occupied.has(p.holderId))occupied.set(p.holderId,new Set());
-      occupied.get(p.holderId).add(p.hand);
+      for(const hand of p.hand==='both'?['left','right']:[p.hand])occupied.get(p.holderId).add(hand);
     }
     for(const [i,p] of props.entries()){
       const a=cast.find(a=>a.id===p.holderId);
@@ -635,15 +682,18 @@
       if(!p.attachPoint){
         if(!occupied.has(a.id))occupied.set(a.id,new Set());
         const hands=occupied.get(a.id);
-        if(!same)p.hand=hands.has('right')?'left':'right';
+        if(!same && !chosen[p.label])p.hand=hands.has('right')?'left':'right';
         hands.add(p.hand);
         // A glance changes the eyeline, not the location of a drink, bag
         // or pencil. Travel, standing up or a scripted handoff moves it.
-        if(same && prev && prev.x===a.x && prev.y===a.y && prev.pose===a.pose)continue;
+        if(same && p.hand===prior[i].hand && prev && prev.x===a.x && prev.y===a.y && prev.pose===a.pose)continue;
       }
       const facing=deg(a.facing);
       const head=p.attachPoint==='head',back=p.attachPoint==='back';
-      const right=head||back?0:(p.hand==='left'?-.26:.26);
+      // The stage +Y axis points toward the viewer. At yaw zero an
+      // actor's anatomical left is screen-right. Keep legacy marks intact.
+      if(chosen[p.label])p.directedGrip=true;
+      const right=head||back||p.hand==='both'?0:(p.hand==='left'?-.26:.26)*(p.directedGrip?-1:1);
       const forward=head?0:back?-.3:p.forwardOffset??.38;
       p.x=round(a.x+right*Math.cos(facing)+forward*Math.sin(facing));
       p.y=round(a.y-right*Math.sin(facing)+forward*Math.cos(facing));
@@ -664,7 +714,7 @@
       setProp(prop,typeof x==='number'?[x,y,z]:x,cast);
       props.push(prop);
     }
-    follow(props,cast);
+    follow(props,cast,[],[],Object.fromEntries(props.filter(p=>p.hand).map(p=>[p.label,p.hand])));
     return {cast,props};
   }
 
@@ -704,13 +754,64 @@
     shot.production=cut.authored?'씬별 연출 설계':'대본 기반 연출 초안';
   }
 
+  function resolveEvents(opt,actors,props) {
+    const id=(items,key,name)=>{
+      const match=items.find(a=>a[key]===name || a.id===name);
+      if(!match)throw Error('프리비즈 동작에 없는 대상 '+name);
+      return match.id;
+    };
+    return (opt.events||[]).map(e=>{
+      if(!Number.isFinite(e.at)||e.at<0||e.at>1)throw Error('프리비즈 동작 시점 확인 '+e.kind);
+      const event={...e};
+      if(e.actor)event.actor=id(actors,'name',e.actor);
+      if(e.to)event.to=id(actors,'name',e.to);
+      if(e.prop)event.prop=id(props,'label',e.prop);
+      return event;
+    }).sort((a,b)=>a.at-b.at);
+  }
+
+  function timing(opt,name) {
+    const interval=opt.timings?.[name];
+    if(!interval)return {};
+    const [startDelay,endAt]=interval;
+    if(!(startDelay>=0 && startDelay<endAt && endAt<=1))throw Error('동작 구간 확인 '+name);
+    return {startDelay,endAt};
+  }
+  function animateProp(prop,events,opt) {
+    const contacts=events.filter(e=>e.prop===prop.id);
+    const keys=new Map();
+    for(const [t,...point] of opt.paths?.[prop.label]||[])keys.set(t,point);
+    for(const e of contacts)if(e.point)keys.set(e.at,e.point);
+    const stateAt=opt.stateAt?.[prop.label]??contacts.find(e=>/^(open|close|bite|load)$/.test(e.kind))?.at;
+    if(stateAt!=null)prop.stateAt=stateAt;
+    if(!keys.size)return prop;
+    const start=[prop.fromX,prop.fromY,prop.fromZ],end=[prop.x,prop.y,prop.z];
+    if(prop.startDelay && !keys.has(prop.startDelay) && Math.min(...keys.keys())>prop.startDelay)
+      keys.set(prop.startDelay,start);
+    if(prop.endAt<1 && !keys.has(prop.endAt) && Math.max(...keys.keys())<prop.endAt)
+      keys.set(prop.endAt,end);
+    if(!keys.has(0))keys.set(0,start);
+    if(!keys.has(1))keys.set(1,end);
+    prop.path=[...keys].sort(([a],[b])=>a-b).map(([t,point])=>{
+      if(!(t>=0&&t<=1)||point.length!==3||!point.every(Number.isFinite))
+        throw Error('소품 경로 확인 '+prop.label);
+      return [t,...point];
+    });
+    [prop.fromX,prop.fromY,prop.fromZ]=keys.get(0);
+    [prop.x,prop.y,prop.z]=keys.get(1);
+    const release=contacts.find(e=>e.kind==='release' || e.kind==='fall');
+    if(release && prop.z<.1 && prop.fromZ>.25)prop.freeFallAt=release.at;
+    prop.arcHeight=0;
+    return prop;
+  }
+
   function timeline(scene,shots,score,authored) {
     const initial=initialState(scene,score);
     const clone=arr=>arr.map(a=>({...a}));
     const actors=clone(initial.cast),things=clone(initial.props);
     const find=n=>actors.find(a=>a.name===n);
     const thing=n=>things.find(p=>p.label===n);
-    let last;
+    let last, plantedFoot;
     const cuts=shots.map((shot,index)=>{
       const [mode,names,action,opt={}]=score.beats[index];
       const subjects=Array.isArray(names)?names:names.trim().split(/\s+/).filter(Boolean);
@@ -744,31 +845,62 @@
         if(p.holderId)acts.set(value,'reach');
       }
       for(const [key,value] of Object.entries(opt.state||{}))if(thing(key))thing(key).state=value;
-      follow(things,actors,prior,before);
+      follow(things,actors,prior,before,opt.hands);
+      const events=resolveEvents(opt,actors,things);
+      for(const e of events){
+        const door=things.find(p=>p.id===e.prop && p.kind==='door');
+        if(door && /^(open|close)$/.test(e.kind))door.state=e.kind==='open'?'open':'closed';
+      }
       const cast=actors.map((a,i)=>{
         const b=opt.jump?a:before[i];
-        return {...a,fromX:b.x,fromY:b.y,fromPose:b.pose,fromFacing:b.facing,fromVisible:b.visible,
+        return {...a,...timing(opt,a.name),fromX:b.x,fromY:b.y,fromPose:b.pose,fromFacing:b.facing,fromVisible:b.visible,
           activity:opt.act?.[a.name]||acts.get(a.name)||(speakers.includes(a.name)?'speaking':speakers.length?'listen':'idle')};
       });
       const props=things.map((p,i)=>{
-        const b=opt.jump?p:prior[i];
+        const b=opt.jump===true?p:prior[i];
         const bag=!b.visible && p.visible && p.container && prior.find(x=>x.label===p.container&&x.visible);
         const start=b.visible?b:bag?{...bag,z:bag.z+(bag.height??.384)-.06}:{...p};
         const giver=opt.offeredBy?.[p.label];
+        // An actor entering with a prop already has it in hand at the
+        // doorway. Do not draw it at the destination before arrival.
+        const entering=!b.visible && !bag && !giver && p.holderId &&
+          before.some(a=>a.id===p.holderId && !a.visible);
+        if(entering)follow([start],before,[],[],opt.hands);
         if(giver && !b.visible){
           setProp(start,giver,before);
           follow([start],before);
         }
-        return {...p,fromVisible:b.visible,fromState:b.state,fromHolderId:giver?start.holderId:b.holderId,
-          fromHand:giver?start.hand:b.hand,fromX:start.x,fromY:start.y,fromZ:start.z,fromFacing:start.facing??0,
-          arcHeight:(b.visible||giver) && start.holderId!==p.holderId?.085:0};
+        const prop=animateProp({...p,...timing(opt,p.label),fromVisible:b.visible,fromState:b.state,fromHolderId:giver||entering?start.holderId:b.holderId,
+          fromHand:giver||entering?start.hand:b.hand,fromX:start.x,fromY:start.y,fromZ:start.z,fromFacing:start.facing??0,
+          arcHeight:(b.visible||giver) && start.holderId!==p.holderId?.085:0},events,opt);
+        if(prop.path)Object.assign(p,{x:prop.x,y:prop.y,z:prop.z});
+        if(prop.freeFallAt!=null)prop.cutSeconds=opt.minSeconds||shot.duration;
+        return prop;
       });
+      // A utensil resting on a carried tray uses the tray's transform and
+      // timing, including its yaw, rather than an independent flight path.
+      for(const [name,support] of Object.entries(opt.support||{})){
+        const item=props.find(p=>p.label===name),base=props.find(p=>p.label===support);
+        if(!item||!base||item.holderId||base===item)throw Error('소품 받침 확인 '+name);
+        const dx=item.fromX-base.fromX,dy=item.fromY-base.fromY,dz=item.fromZ-base.fromZ;
+        const yaw=(base.facing||0)-(base.fromFacing||0),a=deg(yaw);
+        const end={x:base.x+dx*Math.cos(a)+dy*Math.sin(a),y:base.y+dy*Math.cos(a)-dx*Math.sin(a),
+          z:base.z+dz,facing:item.fromFacing+yaw};
+        Object.assign(thing(name),end);
+        Object.assign(item,end,{supportId:base.id,carrier:{...base},startDelay:base.startDelay,endAt:base.endAt});
+      }
       const camera=cameraFor(mode,subjects,cast,props,opt,last);
       last=camera;
       const focus=({insert:'prop',wide:'space',two:'reaction',close:'reaction',ots:'speaker'})[camera.mode]||'action';
       const cut={id:shot.id,sceneId:scene.id,number:shot.number,start:shot.start,end:shot.end,duration:shot.duration,
-        authored,cast,props,camera,focus,layout:score.layout,action,cue:shot.conti.content,blackout:!!opt.blackout,rain:opt.rain,
+        authored,cast,props,camera,focus,layout:score.layout,action,cue:opt.directionKO||shot.conti.content,blackout:!!opt.blackout,rain:opt.rain,
+        events,minSeconds:opt.minSeconds,joinPrevious:!!opt.joinPrevious,joinNext:!!opt.joinNext,
         dialogue:lines.map(l=>({speaker:l.speaker,text:l.display_text??l.text,offScreen:!!l.off_screen}))};
+      if(plantedFoot)cut.plantedFoot=plantedFoot;
+      for(const e of events)if(e.hand==='foot'){
+        if(e.kind==='stop')plantedFoot={...e,at:0};
+        if(e.kind==='release')plantedFoot=null;
+      }
       if(opt.directionKO){
         shot.conti.source_direction=shot.conti.content;
         shot.conti.content=shot.body=opt.directionKO;
@@ -776,6 +908,7 @@
       return cut;
     });
     alignCameras(cuts,score.axisYaw,score.beats);
+    frameInteractions(cuts);
     for(const [index,cut] of cuts.entries()){
       const names=score.beats[index][1];
       const subjects=Array.isArray(names)?names:names.trim().split(/\s+/).filter(Boolean);
@@ -803,6 +936,6 @@
     }
     return {scenes,cuts};
   }
-  root.StudioPrevisPlan=Object.freeze({build,timeline});
+  root.StudioPrevisPlan=Object.freeze({build,timeline,frameInteractions});
   if(typeof module==='object' && module.exports)module.exports=root.StudioPrevisPlan;
 })(globalThis);

@@ -75,7 +75,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -321,12 +321,12 @@
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1','studio-ready-references-first-v1'].includes(e.data)) {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1','studio-ready-references-first-v1','studio-ready-physical-action-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
           body.append(el('p','동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-physical-action-v1') return;
+        if (e.data !== 'studio-ready-preflight-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -351,7 +351,7 @@
   }
 
   function review(plans, estimateOnly = false) {
-    if (!globalThis.StudioCast || !plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit || (!p.errors?.length&&p.stageVersion!=='previs-v1'))) {
+    if (!globalThis.StudioCast || !plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit || (!p.errors?.length&&(p.stageVersion!=='previs-v1'||p.previsAudit?.version!=='preflight-v1'||!p.previsAudit.passed)))) {
       modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이만 선택하세요.'));
       return;
     }
@@ -372,6 +372,7 @@
       const row = el('section', undefined, 'prod-entry');
       row.append(el('strong', p.episode + '화 › S#' + p.scene + '　묶음 ' + p.sequence),
         el('p', p.duration + '초 → ' + Math.max(p.limit===30?4:2,Math.ceil(p.duration)) + '초 생성 · ' + p.shots.length + '샷 · ' + motionLabel(p.motion)));
+      if(p.previsAudit)row.append(el('p',auditSummary([p]),'prod-meta'));
       const more = el('details');
       more.append(el('summary', '최종 프롬프트와 분할 시간'),
         el('pre', p.shots.map(s => 'SH' + String(s.num).padStart(2,'0') + '　' + s.start + '–' + s.end + '초').join('\n') + '\n\n' + p.prompt));
@@ -456,7 +457,7 @@
         // The server accepts only the local attachment token, never client paths or a
         // full scene graph. Keep the latter with the reviewer on this computer.
         const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
-        const q = await post('prepare', {motionPolicy:'physical-action-v1',layout:layoutKey()||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
+        const q = await post('prepare', {preflightPolicy:'preflight-v1',motionPolicy:'physical-action-v1',layout:layoutKey()||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
         if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9' ||
             ![q.referenceCost,q.videoCost,q.total].every(n=>Number.isFinite(n)&&n>=0)) {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
@@ -524,6 +525,30 @@
     }
   }
 
+  function auditSummary(plans) {
+    const total=key=>plans.reduce((sum,p)=>sum+(p.previsAudit?.[key]||0),0);
+    return '프리비즈 자체 검수 · '+total('checked')+'컷 · 소품 이동 '+total('transfers')+'건 · 지정 동작 '+total('checkpoints')+'건';
+  }
+  function auditPanel(plans) {
+    const report=el('details',undefined,'previs-audit');
+    const blocked=plans.filter(p=>!p.previsAudit?.passed);
+    const notes=plans.reduce((n,p)=>n+(p.previsAudit?.notes.length||0),0);
+    const status=blocked.length?'보류 '+blocked.length+'묶음':notes?'구도 확인 '+notes+'건':'자동 검사 통과';
+    report.append(el('summary',auditSummary(plans)+' · '+status));
+    report.append(el('p','16:9 화면 안의 소품 경로, 손의 중복, 소유자와 동작 시간을 확인했습니다. 손이 가려지는지와 표정·시선은 재생하며 확인하세요.','prod-meta'));
+    for(const p of plans){
+      const a=p.previsAudit;
+      const line=el('div',undefined,'audit-line');
+      line.append(el('strong','S#'+p.scene+' · G'+String(p.sequence).padStart(2,'0')),
+        el('span',p.duration+'초 · '+motionLabel(p.motion)),
+        el('span',a?.passed?a.checked+'컷 확인':'보류',a?.passed?'':'prod-warn'));
+      report.append(line);
+      for(const msg of [...(a?.errors||p.errors),...(a?.notes||[])])report.append(el('p',msg,'prod-warn'));
+    }
+    report.open=blocked.length>0;
+    return {report,blocked};
+  }
+
   let renderNumber = 0;
   function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, previousLayout, referenceHTML}) {
     const current = ++renderNumber;
@@ -541,6 +566,7 @@
     const panel = document.getElementById(tab + '-panel');
     panel.querySelector('.production-bar')?.remove();
     panel.querySelector('.variant-picker')?.remove();
+    panel.querySelector('.previs-audit')?.remove();
     const included = groups.filter(g => !scope || g.scene_id === scope);
     if (!included.length) return;
     const bar = el('div', undefined, 'production-bar');
@@ -584,7 +610,11 @@
       const n = new Set(included.map(g => g.scene_id)).size;
       meta.textContent = query ? '검색을 지우고 전체 구도를 확인하세요.' :
         episode + '화 · ' + (scope ? '선택한 씬' : '전체 ' + n + '개 씬') + ' · 생성 묶음 ' + included.length + '개';
+      const plans=StudioVariants.plans(data,episode,groups,included,edited);
+      const {report,blocked}=auditPanel(plans);
+      bar.after(report);
       const next = button('구도 확인 완료 · 프롬프트로', () => {
+        if(blocked.length)return;
         for (const seconds of [45,30]) {
           for (const g of layoutGroups(data, episode, seconds)) {
             if (!scope || g.scene_id === scope) reviewed.add(g);
@@ -594,6 +624,10 @@
       }, 'primary');
       next.disabled = !!query || document.getElementById('original-movie-switch')?.textContent==='새 프리비즈 보기';
       if(!query&&next.disabled)meta.textContent='새 프리비즈 보기로 돌아와 생성 구도를 확인하세요.';
+      if(blocked.length){
+        next.disabled=true;
+        meta.textContent='보류된 구도를 먼저 확인하세요. 통과한 씬은 씬을 선택해 별도로 진행할 수 있습니다.';
+      }
       actions.append(next);
       return;
     }
@@ -744,7 +778,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-physical-action-v1', pages);
+      window.opener.postMessage('studio-ready-preflight-v1', pages);
     } else await findPending(true);
   }
   function finalPlan(data,episode,groups,g) {

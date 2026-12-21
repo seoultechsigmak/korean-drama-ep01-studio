@@ -106,7 +106,9 @@
       if (!scene) throw new Error("프리비즈 씬에 해당하는 3화 원문을 찾지 못했습니다.");
       const stage = { ...spec.stage, directed:true, setting:spec.stage.time === "night" ? "room-night" : spec.stage.setting };
       scenes.push({ id: spec.id, title: scene.title, stage });
-      cuts.push(...sceneCuts(spec, byNumber, covered));
+      const group=sceneCuts(spec, byNumber, covered);
+      globalThis.StudioPrevisPlan?.frameInteractions?.(group,stage);
+      cuts.push(...group);
     }
     if (shots.length !== cuts.length || shots.some((shot, index) => shot.id !== cuts[index].id)) {
       throw new Error("3화 프리비즈의 전체 컷 순서를 콘티와 맞춰 주세요.");
