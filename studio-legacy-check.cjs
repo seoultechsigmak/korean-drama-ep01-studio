@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const model = JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
+require('./studio-motion.js');
 require('./studio-legacy-groups.js');
 require('./studio-shot-plan.js');
 require('./studio-variants.js');
@@ -48,6 +49,7 @@ function timeline(groups) {
 }
 
 const expected = {'1-1': [11, 17], '1-2': [13, 20], '2-3': [10, 15]};
+const adaptive = {'1-1': [16,19], '1-2':[15,22], '2-3':[12,16]};
 for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_data})) {
   const source = data.team_prompt_groups;
   const original = JSON.stringify(source);
@@ -58,8 +60,10 @@ for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_dat
     const plans = StudioVariants.plans(data, episode, groups, groups, g => g);
     const previous = StudioVariants.oldGroups(data, episode, limit);
     assert.equal(previous.length, expected[episode][limit === 45 ? 0 : 1]);
-    assert.ok(groups.some((g,i)=>g.generation_seconds>previous[i].generation_seconds));
-    assert.equal(groups.length, expected[episode][limit === 45 ? 0 : 1]);
+    const front=StudioVariants.frontGroups(data,episode,limit);
+    assert.ok(front.some((g,i)=>g.generation_seconds>previous[i].generation_seconds));
+    assert.equal(front.length, expected[episode][limit === 45 ? 0 : 1]);
+    assert.equal(groups.length, adaptive[episode][limit === 45 ? 0 : 1]);
     for (const [i, g] of groups.entries()) {
       const plan = plans[i];
       assert.deepEqual(plan.errors, [], g.id);

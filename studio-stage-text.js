@@ -177,5 +177,50 @@
     }
     return lines.join('\n');
   }
-  globalThis.StudioStageText={describe};
+  // Each cue is accounted for, including every CONTINUE within one delivered file.
+  function actionBeat({cut:c, index, from, to}) {
+    const clean = text => String(text||'').replace(/^Action from the script \(silent\):\s*/i,'')
+      .replace(/@(IMAGE|AUDIO|VIDEO)\d+/gi,'').replace(/[\r\n|]+/g,' ').trim();
+    const action = clean(c.action || c.cue).replace(/^“(.+)”\.$/,'$1');
+    const beat = [action || 'Preserve the directed pose and timing.'];
+    if (from>0 || to<1) beat.push('only the marked interval of this continuing action, no restart');
+    const support = (p,owner,hand) => owner
+      ? (nameOf(c,owner)||owner)+' '+(p.attachPoint||((hand||'right')+' hand')) : 'support';
+    for (const p of c.props) {
+      if (p.type==='fixture' || (!active(p,from) && !active(p,to))) continue;
+      const prior = Object.hasOwn(p,'fromHolderId') ? p.fromHolderId : p.holderId;
+      const a = support(p,prior,p.fromHand||p.hand), b = support(p,p.holderId,p.hand);
+      // A curved interpolation is also used when setting a cup down.
+      const fall = !p.holderId && p.fromZ>p.z && /slips? (?:off|out)|falls?\b|drops?\b|떨어|낙하/i.test(beat[0])
+        && (p.z<.15 || (!prior && p.fromZ-p.z>.3));
+      const changes = [];
+      if (a!==b && from===0 && to===1) {
+        changes.push(a+' → '+b);
+        if (prior && p.holderId) changes.push('handoff, receiving grip before release');
+        else if (p.holderId && active(p,from)) changes.push('contact before lift');
+        else if (!p.holderId && !fall && active(p,to)) changes.push('surface contact before letting go');
+      }
+      if (fall) changes.push('gravity, continuous path through the visible fall');
+      if (p.fromState && p.state && p.fromState!==p.state && from<(p.stateAt??.5) && to>=(p.stateAt??.5))
+        changes.push(p.fromState+' → '+p.state);
+      if (changes.length) beat.push(clean(p.label||p.kind)+' '+changes.join(', '));
+    }
+    return '#'+index+' '+clean(beat.join(' · '));
+  }
+
+  function motionChecks(entries,shots) {
+    const byShot = new Map(shots.map(s=>[s.num,[]]));
+    for (const entry of entries) byShot.get(entry.num).push(entry);
+    const rows = [];
+    for (const [num,panels] of byShot) {
+      if (!panels.length) throw Error('샷별 동작을 프리비즈와 대조하세요.');
+      rows.push('SH'+String(num).padStart(2,'0')+' | panels '+panels.map(e=>e.index).join(',')+' | '+panels.map(actionBeat).join(' / '));
+    }
+    return [
+      'Action constraints for the same timed shots, never extra shots, dialogue or captions. Perform every marked beat once in order. Continue the preceding pose, momentum, gaze, handedness, object count and ownership. Plant feet and shift weight with each step. Keep natural joints and distinct fingers. No sliding, intersections, duplication, teleporting or reset.',
+      'For each scripted interaction show the initial state, approach, actual contact, continuous path and stable result at real speed. A free receiving hand grips before release. Keep weight supported except during scripted flight. Preserve directed exits and offscreen beats. Never hide, skip or replace visible action with a crop, obstruction, cutaway, freeze, speed change, blackout or jump.',
+      'MOTION CHECKS v1', ...rows, 'END MOTION CHECKS'
+    ].join('\n');
+  }
+  globalThis.StudioStageText={describe,motionChecks};
 })();

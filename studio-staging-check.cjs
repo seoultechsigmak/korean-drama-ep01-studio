@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs');
 global.window=global;
 const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const model=JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
-for(const name of ['score-21','score-22','previs-plan','prompt-finish','episodes','episode-builder',
+for(const name of ['score-21','score-22','previs-plan','prompt-finish','episodes','motion','episode-builder',
   'reference-library','cast-catalog','cast','shot-plan','legacy-groups','variants','assets','locations','previs-player',
   'legacy-stage','episode3-previs','stage-text','stage-board','staging'])require('./studio-'+name+'.js');
 const assets={characters:{},voices:{},locations:{}};
@@ -95,6 +95,34 @@ for(const c of model.prompt_candidates.map(StudioCast.candidate))for(const r of 
     checkCast(r,null,c.text);
   }
 }
+function checkMotion(p) {
+  const block = p.prompt.split('\nMOTION CHECKS v1\n');
+  assert.equal(block.length,2,p.id);
+  const rows = block[1].split('\nEND MOTION CHECKS')[0].split('\n');
+  const intervals=StudioShotPlan.timeline(p.prompt,[]).ranges;
+  assert.equal(rows.length,p.shots.length,p.id);
+  for(const [i,s] of p.shots.entries()){
+    const panels=intervals.flatMap((e,j)=>e.num===s.num?[j+1]:[]);
+    assert.ok(rows[i].startsWith('SH'+String(s.num).padStart(2,'0')+' | panels '+panels.join(',')+' | '),p.id);
+    assert.deepEqual([...rows[i].matchAll(/(?:\| | \/ )#(\d+) \S/g)].map(m=>Number(m[1])),panels,p.id);
+  }
+  assert.match(p.prompt,/Never hide, skip or replace visible action/);
+  return block[1].split('\nEND MOTION CHECKS')[0];
+}
+for (const n of [30,45]) {
+  const byScene=scene=>make('2-1',n).filter(p=>p.scene===scene).map(checkMotion).join('\n');
+  assert.match(byScene(1),/안경케이스 gravity, continuous path/);
+  assert.doesNotMatch(byScene(1),/필통 [^·\n]*gravity/);
+  assert.match(byScene(2),/홍차 직원 left hand → support, surface contact before letting go/);
+  assert.match(byScene(2),/라떼 직원 right hand → 아델 right hand, handoff, receiving grip before release/);
+  for(const k of Object.keys(data))for(const build of [StudioVariants.oldGroups,StudioVariants.frontGroups]){
+    const gs=build(data[k],k,n);
+    for(const p of StudioAssets.directions(data[k],StudioVariants.plans(data[k],k,gs,gs,g=>g))){
+      assert.deepEqual(p.errors,[],p.id);
+      checkMotion(p);
+    }
+  }
+}
 let total=0,peak=0;
 for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   const all=groups(k,n),plans=make(k,n);
@@ -102,6 +130,9 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   let prev;
   for(const [i,p] of plans.entries()){
     assert.deepEqual(p.errors,[],p.id);
+    checkMotion(p);
+    assert.deepEqual(p.motion,all[i].motion,p.id);
+    assert.ok(p.duration<=p.motion.target && !p.motion.exception,p.id);
     assert.deepEqual(p.previousCuts,p.previousId ? prev.shots : undefined,p.id);
     for(const owner of [p,all[i]])for(const r of owner.refs||owner.references){
       if(['character','voice'].includes(r.category))checkCast(r,p.sceneTitle,owner.prompt||owner.text);
@@ -187,7 +218,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   const yaw=c.camera.yaw;c.camera.yaw+=.25;
   assert.notEqual(make(k,n,[first])[0].prompt,plans[0].prompt);c.camera.yaw=yaw;
 }
-assert.equal(total,142);
+assert.equal(total,183);
 // Both shot boundaries and the timed boards must follow the selected layout,
 // even when the user requests just the second job of a scene.
 for(const limit of [30,45]) {
@@ -237,6 +268,8 @@ for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 �
     '나디아가 창가로 걸어간다.','나디아\t안녕.'].map(text=>({text}))}).data;
   for(const n of [30,45]){
     const p=make(k,n)[0];assert.deepEqual(p.errors,[]);
+    assert.match(checkMotion(p),/트랑이 컵을 들고 나디아에게 건넨다/);
+    assert.deepEqual(p.motion,{level:'handoff',target:20,exception:false});
     assert.ok(p.refs.some(r=>r.realLocation&&r.label.includes(expected)),place);
     if(place==='중앙도서관 정문'){
       assert.equal(p.refs.filter(r=>r.realLocation).length,2);

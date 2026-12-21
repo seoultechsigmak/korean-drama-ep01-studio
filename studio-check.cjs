@@ -6,7 +6,7 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const model = JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 global.window = global;
-for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'episode-builder', 'reference-library', 'higgsfield']) {
+for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'motion', 'episode-builder', 'reference-library', 'higgsfield']) {
   assert.ok(html.includes('src="studio-' + name + '.js'), name);
   require('./studio-' + name + '.js');
 }
@@ -36,7 +36,7 @@ function checkScenes(episode) {
   }
 }
 for (const [key,counts] of Object.entries({
-  '1-1':[6,62,11], '1-2':[7,143,13], '2-1':[6,147,11], '2-2':[6,154,11], '2-3':[6,62,10],
+  '1-1':[6,62,11], '1-2':[7,143,13], '2-1':[6,147,20], '2-2':[6,154,20], '2-3':[6,62,10],
 })) {
   const ep=all[key];
   assert.deepEqual([ep.script.scenes.length,ep.items.filter(i=>i.leaf).length,ep.team_prompt_groups.length],counts,key);

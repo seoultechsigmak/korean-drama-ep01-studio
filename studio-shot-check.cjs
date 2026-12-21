@@ -6,7 +6,7 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const model = JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 global.window = global;
-for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'episode-builder', 'reference-library', 'cast-catalog', 'cast', 'shot-plan']) {
+for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'motion', 'episode-builder', 'reference-library', 'cast-catalog', 'cast', 'shot-plan']) {
   require('./studio-' + name + '.js');
 }
 const assets = {characters: {}, voices: {}, locations: {}};
@@ -45,7 +45,7 @@ for (const [key, expected] of Object.entries({'1-1':61, '1-2':143, '2-1':97, '2-
   assert.equal(count, expected, key);
   shotCount += count;
 }
-assert.equal(groupCount, 56);
+assert.equal(groupCount, 74);
 assert.equal(shotCount, 466);
 
 const legacy = episodes['1-1'];
@@ -56,7 +56,8 @@ assert.deepEqual(original.shots[0], {num:1, start:1, end:2.8});
 assert.deepEqual(original.shots.at(-1), {num:5, start:26.067, end:32.467});
 assert.equal(original.duration, 33.467);
 
-const ep = episodes['2-2'];
+// Keep the exact original timings used in the existing editor migration checks.
+const ep = {...episodes['2-2'],team_prompt_groups:StudioEpisodeBuilder.frontGroups(episodes['2-2'],45)};
 const [first, second] = ep.team_prompt_groups;
 const review = (text, group = first) => StudioShotPlan.build(ep, '2-2', group, text);
 assert.deepEqual(review().shots[6], {num:7, start:14.1, end:22});
@@ -112,7 +113,20 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     const groups = StudioVariants.groups(data,episode,limit);
     const jobs = StudioVariants.plans(data,episode,groups,groups,g=>g);
     const old = StudioVariants.oldGroups({...data},episode,limit);
+    const front = StudioVariants.frontGroups({...data},episode,limit);
+    const previousJobs=StudioVariants.plans(data,episode,front,front,g=>g);
+    assert.deepEqual(front.flatMap(g=>g.shot_ids),groups.flatMap(g=>g.shot_ids));
+    for(const [i,p] of previousJobs.entries()){
+      assert.deepEqual(p.errors,[],p.id);
+      assert.deepEqual(p.motion,front[i].motion);
+      assert.deepEqual(p.previousCuts,p.previousId ? previousJobs[i-1].shots : undefined);
+    }
     const approved = StudioVariants.plans(data,episode,old,old,g=>g);
+    if(episode==='2-1'){
+      assert.equal(approved.flatMap(p=>p.shots).length,98);
+      assert.equal(previousJobs.flatMap(p=>p.shots).length,97);
+      assert.equal(jobs.flatMap(p=>p.shots).length,97);
+    }
     assert.deepEqual(old.flatMap(g=>g.shot_ids),groups.flatMap(g=>g.shot_ids));
     assert.deepEqual(old.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]),
       groups.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]));
@@ -138,6 +152,9 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     let previous, keep = new Map();
     for (const [i,p] of jobs.entries()) {
       assert.deepEqual(p.errors,[],p.id);
+      assert.deepEqual(p.motion,groups[i].motion);
+      assert.equal(p.motion.target,({movement:30,handoff:20,complex:15})[p.motion.level]||limit);
+      assert.ok(!p.motion.exception && p.duration<=p.motion.target,p.id);
       assert.equal(p.prompt,groups[i].text);
       const old = groups[i].previousTemplate;
       assert.equal(StudioVariants.migrate(groups[i],old.text,old),p.prompt,p.id+' dual-length migration');
@@ -189,18 +206,63 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     }
   }
 }
-assert.deepEqual(stats[45],{groups:56, shots:466, linked:25});
-assert.deepEqual(stats[30],{groups:86, shots:468, linked:55});
+assert.deepEqual(stats[45],{groups:83, shots:466, linked:52});
+assert.deepEqual(stats[30],{groups:100, shots:468, linked:69});
 const durations = (ep,limit,scene,api=StudioVariants.groups) => api(episodes[ep],ep,limit)
   .filter(g=>g.scene_id.endsWith('-S'+scene)).map(g=>g.generation_seconds);
-assert.deepEqual(durations('2-1',45,'01'),[43.6,27.8]);
+assert.deepEqual(durations('2-1',45,'01',StudioVariants.frontGroups),[43.6,27.8]);
 assert.deepEqual(durations('2-1',45,'06'),[34.8,15.3]);
 assert.deepEqual(durations('2-1',30,'06'),[27.4,22.7]);
 for (const limit of [30,45]) {
   assert.deepEqual(durations('2-1',limit,'06',StudioVariants.oldGroups),[23.8,26.3]);
-  const exit=StudioVariants.groups(episodes['2-1'],'2-1',limit).at(-1);
+  const current=StudioVariants.groups(episodes['2-1'],'2-1',limit);
+  const exit=current.at(-1);
   assert.equal(exit.continues_camera,false);
+  const glasses=current.find(g=>g.shot_ids.includes('E2-1-S01-C09'));
+  assert.deepEqual(glasses.shot_ids,['09','10','11','12'].map(i=>'E2-1-S01-C'+i));
+  assert.deepEqual(glasses.motion,{level:'complex',target:15,exception:false});
+  assert.equal(glasses.generation_seconds,10.1);
+  const cafe=current.filter(g=>g.scene_id==='E2-1-S02');
+  assert.deepEqual(cafe.map(g=>g.motion.level),['handoff','handoff','dialogue','movement']);
+  assert.ok(cafe[0].shot_ids.includes('E2-1-S02-C06'));
+  assert.ok(cafe[1].shot_ids.includes('E2-1-S02-C11'));
+  assert.ok(cafe[3].shot_ids.includes('E2-1-S02-C30')&&cafe[3].shot_ids.includes('E2-1-S02-C33'));
+  assert.deepEqual(cafe.flatMap(g=>g.nativeSpeakers),['직원']);
+  assert.equal(cafe[0].text.match(/^Spoken once by 직원: /gm).length,2);
+  const shop=StudioVariants.groups(episodes['2-2'],'2-2',limit).filter(g=>g.speakers.includes('점원'));
+  assert.equal(shop.length,limit===30?1:2);
+  for(const g of shop)assert.equal(g.nativeSpeakers.includes('점원'),shop.length===1);
 }
+// Stage directions are authoritative. Talking about an action does not
+// make it happen. Held takes may exceed a preferred limit only if no cut
+// is available, and must never exceed the actual model limit.
+const movement=draft({number:'9-7',title:'동작',paragraphs:[
+  'S#1. 생활관 / 낮','트랑이 안경케이스를 바닥에 떨어뜨린다.','트랑이 안경케이스를 주워 열고 안경을 꺼낸다.','나디아\t뭐예요?',
+  'S#2. 카페 / 낮','트랑이 나디아에게 컵을 건넨다.','나디아\t고맙습니다.',
+  'S#3. 정문 / 낮','두 사람이 함께 길을 건너 이동한다.',
+  'S#4. 교실 / 낮','트랑\t컵을 건네고 안경케이스를 떨어뜨렸어요.',
+  'S#5. 공원 / 낮','나디아가 조용히 미소를 짓는다.'
+].map(text=>({text}))});
+for(const n of [30,45]){
+  const gs=StudioVariants.groups(movement,'9-7',n);
+  const jobs=StudioVariants.plans(movement,'9-7',gs,gs,g=>g);
+  assert.deepEqual(jobs.map(p=>p.motion.level),['complex','handoff','movement','dialogue','reaction']);
+  assert.deepEqual(jobs.map(p=>p.motion.target),[15,20,30,n,n]);
+  for(const p of jobs)assert.deepEqual(p.errors,[]);
+  const held=[{ms:9000,level:'complex'},{ms:8000,level:'dialogue',held:true}];
+  assert.equal(StudioMotion.partition(held,n)[0].end,2);
+  assert.deepEqual(StudioMotion.describe(held,n,18,true),{level:'complex',target:15,exception:true});
+  assert.equal(StudioMotion.partition([...held,{ms:8000,level:'reaction'}],n)[0].end,2);
+  assert.equal(StudioMotion.partition([held[0],{...held[1],held:false}],n)[0].end,1);
+  assert.equal(StudioMotion.partition([{ms:n*1000,level:'complex'}],n)[0],undefined);
+}
+for(const [text,level] of [
+  ['Lucas rises and crosses the aisle.','movement'],
+  ['The server passes the tea to Trang.','handoff'],
+  ['Trang opens the case.','complex'],
+  ['Give the second phrase room. Nadia gives a thumbs up.','reaction'],
+  ['나디아가 말을 건네고 트랑이 인사를 건넨다.','reaction']
+])assert.equal(StudioMotion.classify(text),level);
 // New imports use the same two policies. The 25th cue would be an isolated
 // 2.4-second tail if we filled both earlier 30s requests to capacity.
 const shortTail=draft({number:'7-1',title:'분할 확인',paragraphs:['S#1. 강의실 / 낮',
@@ -212,7 +274,7 @@ for(const [limit,expected] of [[30,[29.8,22.6,10.6]],[45,[41.8,20.2]]]){
   assert.deepEqual(groups.flatMap(g=>g.shot_ids),shortTail.previs_plan.cuts.map(c=>c.id));
 }
 for (const limit of [30,45]) {
-  const timed = StudioVariants.groups(episodes['1-1'],'1-1',limit);
+  const timed = StudioVariants.frontGroups(episodes['1-1'],'1-1',limit);
   const [mixed] = StudioVariants.plans(episodes['1-1'],'1-1',timed,[timed[0]],g=>g===timed[0]
     ? {...g,text:g.text.replace('김 선생님 (@AUDIO1)','행인&김 선생님 (@AUDIO5 + @AUDIO1)')} : g);
   assert.deepEqual(mixed.errors,[]);
@@ -224,7 +286,7 @@ for (const limit of [30,45]) {
   assert.deepEqual(restored.nativeSpeakers,[]);
   assert.ok(restored.prompt.includes('행인&김 선생님 (@AUDIO1 + @AUDIO2)'));
 
-  const cafe = StudioVariants.groups(episodes['2-1'],'2-1',limit);
+  const cafe = StudioVariants.frontGroups(episodes['2-1'],'2-1',limit);
   const worker = cafe.find(g=>g.speakers.includes('직원'));
   assert.deepEqual(worker.nativeSpeakers,['직원']);
   assert.equal(worker.speakerGroups['직원'],1);
@@ -251,7 +313,7 @@ for (const limit of [30,45]) {
 
   // At 45s all three shop clerk cues now fit before the first break. The
   // old 45s request and both 30s layouts still require a shared voice.
-  const updated = StudioVariants.groups(episodes['2-2'],'2-2',limit);
+  const updated = StudioVariants.frontGroups(episodes['2-2'],'2-2',limit);
   if (limit === 45) {
     const jobs = StudioVariants.plans(episodes['2-2'],'2-2',updated,updated,g=>g)
       .filter(p=>p.speakers.includes('점원'));
@@ -280,7 +342,7 @@ for (const limit of [30,45]) {
   assert.ok(school.some(g=>g.text.includes('대사 · 학생들 (화면 안) “우와~~”')));
   assert.ok(school.some(g=>g.text.includes('대사 · 화면 밖 (화면 밖) “조심해요!”')));
 }
-const source = StudioVariants.groups(ep,'2-2',45);
+const source = StudioVariants.frontGroups(ep,'2-2',45);
 const priorEdit = g=>g===source[0]?{...g,text:g.text+'\n@IMAGE8 = 펜\n@AUDIO5 = 보조 음색'}:g;
 const [later] = StudioVariants.plans(ep,'2-2',source,[source[1]],priorEdit);
 const [editedCuts] = StudioVariants.plans(ep,'2-2',source,[source[1]],g=>g===source[0]

@@ -28,6 +28,7 @@
       const conti = items.get(id)?.conti;
       if (!conti || id !== group.shot_ids[i]) throw Error(group.id + '의 콘티와 컷 번호가 다릅니다.');
       return { src, id, start: ms(start), end: ms(end), title,
+        direction:conti.content||'', speaking:Boolean(conti.dialogue.length),
         body: main.slice(match.index + match[0].length, matches[i + 1]?.index).trim(),
         paragraphs: conti.source_paragraphs || [],
         joined: conti.dialogue.some(line => line.continues),
@@ -184,8 +185,10 @@
 
   function build(data, episode, limit, previous = false) {
     limit = Number(limit);
-    if (previous && limit === 45) return data.team_prompt_groups;
+    if (previous===true && limit === 45) return data.team_prompt_groups;
     if (![30,45].includes(limit)) throw Error('생성 길이는 30초 또는 45초를 선택하세요.');
+    const motion=root.StudioMotion || (typeof require==='function' && require('./studio-motion.js'));
+    if(!motion)throw Error('동작별 묶음 기준을 불러올 수 없습니다. 제작실을 다시 열어 주세요.');
     const items = new Map(data.items.map(x => [x.id, x]));
     const scenes = new Map();
     for (const group of data.team_prompt_groups) {
@@ -197,11 +200,26 @@
       const first = sources[0], lead = ms(first.group.lead_in_seconds || 0);
       const cuts = sources.flatMap(s => s.cuts).flatMap(c =>
         episode === '1-1' && c.id === 'S06-BC002' && c.end - c.start + hold > limit * 1000 ? selfie(c) : [c]);
-      return partition(cuts, lead, limit, previous).map((batch, i) => {
+      const intervals=cuts.map((cut,i)=>{
+        const action=cut.body.split('\n').filter(line=>/^(?:행동:|동작·연기 \[|화면 · )/.test(line)).join(' ');
+        return {ms:cut.end-cut.start,level:motion.classify(cut.direction+' '+action,cut.speaking),
+          locked:cut.joined||cuts[i-1]?.joinsNext};
+      });
+      let batches=[];
+      if(previous)batches=partition(cuts,lead,limit,previous===true);
+      else{
+        const path=motion.partition(intervals,limit,lead,hold);
+        if(!path[0]) throw Error(cuts[0].id+'부터 대사와 동작을 유지한 채 묶을 수 없습니다.');
+        for(let i=0;i<cuts.length;i=path[i].end)batches.push(cuts.slice(i,path[i].end));
+      }
+      let start=0;
+      return batches.map((batch, i) => {
         const original = sources[i]?.group;
-        if (limit === 45 && original?.shot_ids.length === batch.length &&
-            batch.every((cut, n) => cut.id === original.shot_ids[n])) return original;
-        return makeGroup(batch, first, lead, i + 1, limit);
+        const group=limit===45 && original?.shot_ids.length===batch.length &&
+          batch.every((cut,n)=>cut.id===original.shot_ids[n]) ? original : makeGroup(batch,first,lead,i+1,limit);
+        const segment=intervals.slice(start,start+batch.length);
+        start+=batch.length;
+        return {...group,motion:motion.describe(segment,limit,group.generation_seconds,!previous)};
       });
     });
   }

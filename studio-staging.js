@@ -28,7 +28,7 @@
         const split=spans[0]/(spans[0]+spans[1]);
         if(g.continuation_part===1)to=split;else from=split;
       }
-      return {cut,index:j+1,start:times[j].start,end:times[j].end,from,to};
+      return {cut,index:j+1,num:times[j].num,start:times[j].start,end:times[j].end,from,to};
     });
     const scene=plan.scenes.find(s=>s.id===g.scene_id);
     if(!scene||!entries.length)throw Error('씬 배치를 찾지 못했습니다. 프리비즈를 다시 확인하세요.');
@@ -125,7 +125,10 @@
         const tail=root.StudioPromptFinish?.instructions;
         const pos=tail&&prompt.lastIndexOf(tail);
         const insertAt=pos>=0&&tail?pos:prompt.length;
-        p.prompt=prompt.slice(0,insertAt).trimEnd()+'\n\n'+rules.join('\n')+'\nEND PREVIS\n\n'+prompt.slice(insertAt);
+        const checks=root.StudioStageText.motionChecks(board.entries,p.shots);
+        if (/MOTION CHECKS/i.test(prompt) || /NaN|undefined|Infinity/.test(checks))
+          throw Error('샷별 동작 지시가 중복되었거나 누락되었습니다.');
+        p.prompt=prompt.slice(0,insertAt).trimEnd()+'\n\n'+rules.join('\n')+'\nEND PREVIS\n\n'+checks+'\n\n'+prompt.slice(insertAt);
         if(!rules.at(-1)||/NaN|undefined|Infinity/.test(rules.at(-1)))throw Error('구도 정보에 누락된 값이 있습니다.');
       }catch(e){
         problem=e.message;

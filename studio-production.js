@@ -75,7 +75,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'references-first-v1' || !StudioAssets.reviewFiles) throw Error('레퍼런스와 영상을 따로 승인할 수 있는 최신 제작실 실행기로 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -120,12 +120,21 @@
 
   const individualPolicy = '묶음이 보류돼도 개별 검수를 통과한 샷은 즉시 컷별영상에 올립니다. 보류한 묶음은 다음 영상의 참조로 쓰지 않습니다.';
 
-  function individualProgress(row, {total, delivered = [], pending = [], checking = []}) {
+  const layoutKey = () => ['front','previous'].find(k=>new URLSearchParams(location.search).get('layout')===k) || '';
+  const layoutsByKey = {'':'난이도별 분할',front:'앞 묶음 우선',previous:'기존 작업용'};
+  function motionLabel(m) {
+    if (!m) return '';
+    const title = {dialogue:'대사',reaction:'표정·반응',movement:'이동',handoff:'소품 전달·배치',complex:'정밀 동작·접촉'}[m.level];
+    return title+' · 권장 '+m.target+'초 이내'+(m.exception?' · 대사·연속 동작 보호로 연장':'');
+  }
+
+  function individualProgress(row, {total, delivered = [], pending = [], checking = [], held = [], reasons = {}}) {
     const labels = numbers => numbers.map(n => 'SH' + String(n).padStart(2, '0')).join(', ');
-    row.append(el('p', '묶음 보류 · 다음 영상의 참조에서 제외', 'prod-warn'));
+    row.append(el('p', (held.length?'묶음 보류':'개별 검수·전송 중')+' · 다음 영상의 참조에서 제외', 'prod-warn'));
     row.append(el('strong', '컷별영상 · 전체 ' + total + '샷 중 ' + delivered.length + '샷 전달'));
     if (delivered.length) row.append(el('p', '전달 완료 · ' + labels(delivered), 'prod-meta'));
     if (pending.length) row.append(el('p', '전달 대기 · ' + labels(pending), 'prod-warn'));
+    for (const n of held) row.append(el('p', labels([n])+' 보류 · '+(reasons[n] || '세부 검수 필요'), 'prod-warn'));
     if (checking.length) row.append(el('p', '검수 대기 · ' + labels(checking), 'prod-meta'));
   }
 
@@ -270,6 +279,8 @@
           row.append(el('strong', item.id + ' · ' + item.cost + ' 크레딧'));
           if (item.job) row.append(el('p', item.job, 'prod-meta'));
           if (!item.result && item.individual) individualProgress(row, item.individual);
+          const audioNotice = item.result?.audioNotice || item.audioNotice;
+          if (audioNotice) row.append(el('p', audioNotice, 'prod-warn'));
           if (item.colorMatch) {
             const c=item.colorMatch;
             row.append(el('p', (c.applied?'로컬 색보정 완료':c.warning?'색보정 확인 필요':'색상 확인')+' · '+c.reason,c.warning?'prod-warn':'prod-meta'));
@@ -306,16 +317,16 @@
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
       const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) +
-        '&tab=prompts&limit=' + plans[0].limit + (new URLSearchParams(location.search).get('layout')==='previous'?'&layout=previous':'') + '#review', '_blank');
+        '&tab=prompts&limit=' + plans[0].limit + (layoutKey()?'&layout='+layoutKey():'') + '#review', '_blank');
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1'].includes(e.data)) {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1','studio-ready-references-first-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
-          body.append(el('p','레퍼런스와 영상을 따로 승인할 수 있는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
+          body.append(el('p','동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-references-first-v1') return;
+        if (e.data !== 'studio-ready-physical-action-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -345,7 +356,7 @@
       return;
     }
     if (!onPC) return handoff(plans);
-    const layout = new URLSearchParams(location.search).get('layout')==='previous'?'기존 작업용':'앞 묶음 우선';
+    const layout = layoutsByKey[layoutKey()];
     const box = modal('레퍼런스 제작 검토');
     const d = dialog, inputs = [], problems = [], fields = new Map();
     const answer = el('section', undefined, 'prod-summary');
@@ -360,7 +371,7 @@
     for (const p of plans) {
       const row = el('section', undefined, 'prod-entry');
       row.append(el('strong', p.episode + '화 › S#' + p.scene + '　묶음 ' + p.sequence),
-        el('p', p.duration + '초 → ' + Math.max(p.limit===30?4:2,Math.ceil(p.duration)) + '초 생성 · ' + p.shots.length + '샷'));
+        el('p', p.duration + '초 → ' + Math.max(p.limit===30?4:2,Math.ceil(p.duration)) + '초 생성 · ' + p.shots.length + '샷 · ' + motionLabel(p.motion)));
       const more = el('details');
       more.append(el('summary', '최종 프롬프트와 분할 시간'),
         el('pre', p.shots.map(s => 'SH' + String(s.num).padStart(2,'0') + '　' + s.start + '–' + s.end + '초').join('\n') + '\n\n' + p.prompt));
@@ -414,6 +425,7 @@
     box.append(el('h3','03　검수 및 후작업 전달'),
       el('p', '캐릭터시트의 왼쪽 전신은 체형과 의상, 오른쪽 클로즈업은 얼굴 기준입니다. 전신 얼굴의 가림은 시트에서만 허용합니다.', 'prod-meta'),
       el('p', 'GPT가 이미지와 영상 프레임을 검수합니다. 영상은 로컬에서만 보정하며 유료 수정이나 자동 재생성을 요청하지 않습니다. 이미지 수정은 상한 안에서 한 번만 가능합니다.', 'prod-meta'),
+      el('p', '분할한 파일마다 시작 자세부터 접촉·인계와 결과까지 확인합니다. 동작이 빠졌거나 편집으로 가려져 확인할 수 없으면 원래 샷 번호와 보류 사유를 남깁니다.', 'prod-meta'),
       el('p', '같은 씬에서 첫 영상은 그대로 두고 후속 영상의 밝기와 색을 비교합니다. 차이가 뚜렷할 때만 로컬에서 보정한 뒤 검수합니다.', 'prod-meta'),
       el('p', individualPolicy, 'prod-meta'),
       el('p', plans[0].episode+'화 › 컷별영상　·　원본은 로컬 보관', 'prod-destination'), check, answer);
@@ -444,7 +456,7 @@
         // The server accepts only the local attachment token, never client paths or a
         // full scene graph. Keep the latter with the reviewer on this computer.
         const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
-        const q = await post('prepare', {workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
+        const q = await post('prepare', {motionPolicy:'physical-action-v1',layout:layoutKey()||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
         if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9' ||
             ![q.referenceCost,q.videoCost,q.total].every(n=>Number.isFinite(n)&&n>=0)) {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
@@ -539,7 +551,7 @@
     if(tab==='prompts')label.append(el('p','이미지·음성 준비를 승인한 뒤 실제 자료를 확인하고 영상 제작을 승인합니다.','prod-meta'));
     bar.append(label, actions);
     panel.prepend(bar);
-    const layoutGroups = previousLayout ? StudioVariants.oldGroups : StudioVariants.groups;
+    const layoutGroups = previousLayout==='previous' ? StudioVariants.oldGroups : previousLayout==='front' ? StudioVariants.frontGroups : StudioVariants.groups;
     const picker = el('div', undefined, 'variant-picker');
     const options = el('div', undefined, 'variant-options');
     options.setAttribute('role','group');
@@ -557,15 +569,15 @@
     const layouts = el('div', undefined, 'variant-options');
     layouts.setAttribute('role','group');
     layouts.setAttribute('aria-label','묶음 분할 기준');
-    for (const old of [false,true]) {
-      const mode = button(old ? '기존 작업용' : '앞 묶음 우선', () => chooseLimit(limit,old));
-      mode.setAttribute('aria-pressed',String(Boolean(previousLayout)===old));
-      mode.dataset.layout=old?'previous':'front';
+    for (const [key,title] of Object.entries(layoutsByKey)) {
+      const mode = button(title, () => chooseLimit(limit,key));
+      mode.setAttribute('aria-pressed',String(previousLayout===key));
+      mode.dataset.layout=key||'adaptive';
       layouts.append(mode);
     }
     picker.append(options,layouts,el('span', StudioAssets.title(limit)+' · 720p　'+(previousLayout
-      ? '변경 전 분할입니다. 이미 생성한 묶음과 이어지는 구간을 확인하세요.'
-      : '대사와 동작의 흐름을 지키면서 앞 묶음을 길게 잡습니다.'),'prod-meta'));
+      ? '이전 분할을 유지합니다. 이어서 작업할 때 기존 샷 번호와 구간을 확인하세요.'
+      : '이동 30초 · 전달 20초 · 정밀 동작 15초 이내를 목표로 대사와 연속 동작을 지킵니다.'),'prod-meta'));
     picker.append(el('span','같은 씬의 직전 검수본과 이미지를 이어 씁니다. 색은 같은 버전의 첫 영상에 맞춰 로컬에서 보정합니다.','prod-meta'));
     panel.prepend(picker);
     if (tab === 'previs') {
@@ -619,6 +631,8 @@
       const g = included.find(g => g.id === card.dataset.prompt);
       if (!g) continue;
       const key = revision(g);
+      const description = motionLabel(g.motion);
+      if (description) card.querySelector('.prompt-head')?.after(el('p', description, g.motion.exception?'prod-warn':'prod-meta'));
       const pick = el('input');
       pick.type = 'checkbox';
       pick.disabled = !reviewed.has(g);
@@ -730,7 +744,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-references-first-v1', pages);
+      window.opener.postMessage('studio-ready-physical-action-v1', pages);
     } else await findPending(true);
   }
   function finalPlan(data,episode,groups,g) {

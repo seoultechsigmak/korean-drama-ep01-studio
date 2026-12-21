@@ -573,9 +573,21 @@
     return blocks.filter(Boolean).map(block => block.join('\n')).join('\n\n') + '\n\n' + finish.instructions + '\n';
   }
 
-  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds, episodeVoices, previous) {
+  function promptGroups(scene, shots, assets, previsCuts, finish, leadOutTicks, maxSeconds, episodeVoices, mode) {
     const groups = [];
-    const batches = planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10, episodeVoices, previous);
+    const motion = root.StudioMotion || (typeof require==='function' && require('./studio-motion.js'));
+    if(!motion)throw Error('동작별 묶음 기준을 불러올 수 없습니다. 제작실을 다시 열어 주세요.');
+    const intervals=shots.map((shot,i)=>{
+      const turn=Boolean(shot.turnId && shots[i-1]?.turnId===shot.turnId);
+      const lines=shot.item.conti.dialogue;
+      const direction=shot.sourceAction+' '+(previsCuts.get(shot.item.id)?.action||'');
+      return {ms:shot.ticks*100,level:motion.classify(direction,lines.length>0),
+        held:shot.item.conti.same_camera,turn,word:turn&&!shots[i-1].sentenceEnd,
+        voices:lines.flatMap(line=>line.speakers)};
+    });
+    const batches = mode==='motion'
+      ? motion.partition(intervals,maxSeconds,0,leadOutTicks*100,episodeVoices)
+      : planBatches(shots, maxSeconds * 10 - leadOutTicks, maxSeconds === 30 ? 5 : 10, episodeVoices, mode==='previous');
     if (!batches[0]) throw new Error('마지막 1초를 포함해 ' + maxSeconds + '초 안에 들어오도록 대사와 동작을 나눠 주세요.');
     let start = 0;
     while (start < shots.length) {
@@ -588,6 +600,7 @@
       const text = videoPrompt(scene, segment, references, previsCuts, finish, leadOutTicks, maxSeconds);
       groups.push({
         id, scene_id: scene.id, scene_title: scene.title,
+        motion:motion.describe(intervals.slice(start,end),maxSeconds,(ticks+leadOutTicks)/10,mode==='motion'),
         display_name: 'S#' + scene.scene_number + ' · 생성 초안 ' + batch,
         shot_ids: segment.map(shot => shot.item.id), text, text_url: null,
         generation_seconds: (ticks + leadOutTicks) / 10, action_seconds: ticks / 10,
@@ -683,17 +696,19 @@
         for (const name of line.speakers) episodeVoices.set(name,(episodeVoices.get(name)||0)+1);
       }
     }
-    const layout = (limit, previous) => scenePlans.flatMap(plan =>
-      promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit, episodeVoices, previous));
-    data.prompt_variants = Object.fromEntries(limits.map(limit => [limit, layout(limit, false)]));
+    const layout = (limit, mode) => scenePlans.flatMap(plan =>
+      promptGroups(plan.scene, plan.shots, assets, previsCuts, finish, leadOutTicks, limit, episodeVoices, mode));
+    data.prompt_variants = Object.fromEntries(limits.map(limit => [limit, layout(limit, 'motion')]));
     // Publishing a draft shallow-copies its outer data object. The variants
     // container keeps the episode identity across that status change.
-    previousLayouts.set(data.prompt_variants, limit => layout(limit, true));
+    previousLayouts.set(data.prompt_variants, layout);
     data.team_prompt_groups = data.prompt_variants[finish.maxSeconds];
     return { number: episode, title: episodeTitle, data };
   }
 
-  const api = Object.freeze({ build, previousGroups:(data,limit)=>previousLayouts.get(data.prompt_variants)?.(limit) });
+  const api = Object.freeze({ build,
+    previousGroups:(data,limit)=>previousLayouts.get(data.prompt_variants)?.(limit,'previous'),
+    frontGroups:(data,limit)=>previousLayouts.get(data.prompt_variants)?.(limit,'front') });
   root.StudioEpisodeBuilder = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

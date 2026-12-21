@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
   const cache = new WeakMap();
+  const frontCache = new WeakMap();
   const previousCache = new WeakMap();
   const siblings = new WeakMap();
   const regulars = new Set(['김 선생님','나디아','루카스','미오','시우','아델','장홍','정 선생님','준영','트랑 엄마','트랑','엄마']);
@@ -363,24 +364,35 @@
     return result;
   }
 
-  function layout(data, episode, limit, previous) {
+  function layout(data, episode, limit, mode) {
     if (limit !== 30 && limit !== 45) throw Error('지원하지 않는 생성 길이입니다.');
     if (!data?.team_prompt_groups?.length) return [];
-    const store = previous ? previousCache : cache;
+    const store = mode==='previous' ? previousCache : mode==='front' ? frontCache : cache;
     if (!store.has(data)) store.set(data, new Map());
     const variants = store.get(data);
     if (!variants.has(limit)) {
       const raw = data.prompt_variants?.[limit]
-        ? (previous ? root.StudioEpisodeBuilder?.previousGroups?.(data, limit) : data.prompt_variants[limit])
-        : root.StudioLegacyGroups.build(data, episode, limit, previous);
+        ? (mode==='motion' ? data.prompt_variants[limit] : root.StudioEpisodeBuilder?.[mode+'Groups']?.(data,limit))
+        : root.StudioLegacyGroups.build(data, episode, limit, mode==='previous' ? true : mode==='front' ? 'front' : false);
       if (!raw) throw Error('이전 묶음의 분할 기준을 확인할 수 없습니다. 원래 대본으로 제작실을 다시 여세요.');
-      variants.set(limit, carry(raw, limit, data.previs_plan?.cuts, data.script?.scenes));
+      // Do not annotate the authored 45 s originals in place.
+      let annotated=raw;
+      if(raw.some(g=>!g.motion)){
+        const items=new Map(data.items.map(item=>[item.id,item.conti]));
+        const motion=root.StudioMotion || (typeof require==='function' && require('./studio-motion.js'));
+        annotated=raw.map(g=>({...g,motion:g.motion||motion.describe(g.shot_ids.map(id=>{
+          const c=items.get(id);
+          return {level:motion.classify(c.content||'',Boolean(c.dialogue.length))};
+        }),limit,g.generation_seconds,false)}));
+      }
+      variants.set(limit, carry(annotated, limit, data.previs_plan?.cuts, data.script?.scenes));
     }
     return variants.get(limit);
   }
 
-  const groups = (data, episode, limit) => layout(data, episode, limit, false);
-  const oldGroups = (data, episode, limit) => layout(data, episode, limit, true);
+  const groups = (data, episode, limit) => layout(data, episode, limit, 'motion');
+  const frontGroups = (data, episode, limit) => layout(data, episode, limit, 'front');
+  const oldGroups = (data, episode, limit) => layout(data, episode, limit, 'previous');
 
   // Include supplemental files added in the editor, even when only the next
   // generation is selected. Reserve the old slots before allocating new ones.
@@ -400,6 +412,7 @@
       }
       pool.AUDIO = new Map();
       const p = root.StudioShotPlan.build({team_prompt_groups:all}, episode, g, g.text);
+      p.motion=g.motion;
       if (previousPlan && p.previousId === previousPlan.id) {
         p.previousCuts = previousPlan.shots.map(({num,start,end})=>({num,start,end}));
       }
@@ -435,6 +448,6 @@
     return root.StudioStaging ? root.StudioStaging.compile(data,original,result,selected) : result;
   }
 
-  root.StudioVariants = {groups, oldGroups, plans, carry, refKey, migrate, migrateSheet, voiced, classify, model,
+  root.StudioVariants = {groups, frontGroups, oldGroups, plans, carry, refKey, migrate, migrateSheet, voiced, classify, model,
     regularVoice, applyVoices, siblings:g=>siblings.get(g)};
 })(typeof window !== 'undefined' ? window : globalThis);
