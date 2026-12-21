@@ -148,6 +148,7 @@
       duration: group.generation_seconds, shots: [], refs: [], previousId: '', warnings: [], errors: []
     };
     if (group.limit) {
+      plan.promptVersion = group.promptVersion || 1;
       const active = root.StudioVariants.voiced(group,plan.prompt);
       plan.speakers = active.speakers;
       plan.nativeSpeakers = active.nativeSpeakers;
@@ -165,7 +166,7 @@
     if (!plan.prompt.trim()) plan.errors.push('프롬프트가 비어 있습니다.');
     planShots(plan, group);
     const siblings = group.limit && data.team_prompt_groups?.[0]?.limit !== group.limit ?
-      root.StudioVariants.groups(data, episode, group.limit) : data.team_prompt_groups;
+      root.StudioVariants.groups(data, episode, group.limit, group.promptVersion||2) : data.team_prompt_groups;
     planRefs(plan, group, siblings);
     return plan;
   }

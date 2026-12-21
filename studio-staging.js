@@ -131,7 +131,7 @@
         const tail=root.StudioPromptFinish?.instructions;
         const pos=tail&&prompt.lastIndexOf(tail);
         const insertAt=pos>=0&&tail?pos:prompt.length;
-        const checks=root.StudioStageText.motionChecks(board.entries,p.shots);
+        const checks=root.StudioStageText.motionChecks(board.entries,p.shots,p.promptVersion);
         if (/MOTION CHECKS/i.test(prompt) || /NaN|undefined|Infinity/.test(checks))
           throw Error('샷별 동작 지시가 중복되었거나 누락되었습니다.');
         p.prompt=prompt.slice(0,insertAt).trimEnd()+'\n\n'+rules.join('\n')+'\nEND PREVIS\n\n'+checks+'\n\n'+prompt.slice(insertAt);

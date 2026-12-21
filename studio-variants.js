@@ -146,6 +146,11 @@
     return name ? name.split(/\s*[&＆/]\s*/).map(n => n.trim()).filter(Boolean) : [];
   }
 
+  function speakerSequence(group) {
+    return JSON.stringify(group.text.split(/\r?\n/).map(line=>cue(line.trim())
+      .map(name=>group.voiceNames?.get(name)||name)).filter(names=>names.length));
+  }
+
   function voiced(group, text, source = group) {
     const lines = heading(text,group.limit).split(/\r?\n/);
     const namesIn = line=>cue(line.trim()).map(name=>group.voiceNames?.get(name)||name);
@@ -367,13 +372,15 @@
     return result;
   }
 
-  function layout(data, episode, limit, mode) {
+  function layout(data, episode, limit, mode, version=2) {
+    if (![1,2].includes(version)) throw Error('지원하지 않는 프롬프트 버전입니다.');
+    const key=version+':'+limit;
     if (limit !== 30 && limit !== 45) throw Error('지원하지 않는 생성 길이입니다.');
     if (!data?.team_prompt_groups?.length) return [];
     const store = mode==='previous' ? previousCache : mode==='front' ? frontCache : cache;
     if (!store.has(data)) store.set(data, new Map());
     const variants = store.get(data);
-    if (!variants.has(limit)) {
+    if (!variants.has(key)) {
       const raw = data.prompt_variants?.[limit]
         ? (mode==='motion' ? data.prompt_variants[limit] : root.StudioEpisodeBuilder?.[mode+'Groups']?.(data,limit))
         : root.StudioLegacyGroups.build(data, episode, limit, mode==='previous' ? true : mode==='front' ? 'front' : false);
@@ -388,14 +395,16 @@
           return {level:motion.classify(c.content||'',Boolean(c.dialogue.length))};
         }),limit,g.generation_seconds,false)}));
       }
-      variants.set(limit, carry(annotated, limit, data.previs_plan?.cuts, data.script?.scenes));
+      const staged=version===2 ? (root.StudioDirection || require('./studio-direction.js')).develop(data,episode,annotated,limit)
+        : annotated.map(g=>({...g,promptVersion:1}));
+      variants.set(key, carry(staged, limit, data.previs_plan?.cuts, data.script?.scenes));
     }
-    return variants.get(limit);
+    return variants.get(key);
   }
 
-  const groups = (data, episode, limit) => layout(data, episode, limit, 'motion');
-  const frontGroups = (data, episode, limit) => layout(data, episode, limit, 'front');
-  const oldGroups = (data, episode, limit) => layout(data, episode, limit, 'previous');
+  const groups = (data, episode, limit, version=2) => layout(data, episode, limit, 'motion', version);
+  const frontGroups = (data, episode, limit, version=2) => layout(data, episode, limit, 'front', version);
+  const oldGroups = (data, episode, limit, version=2) => layout(data, episode, limit, 'previous', version);
 
   // Include supplemental files added in the editor, even when only the next
   // generation is selected. Reserve the old slots before allocating new ones.
@@ -416,6 +425,11 @@
       pool.AUDIO = new Map();
       const p = root.StudioShotPlan.build({team_prompt_groups:all}, episode, g, g.text);
       p.motion=g.motion;
+      p.promptVersion=g.promptVersion||1;
+      const issue=(root.StudioDirection || require('./studio-direction.js')).validate(p.prompt,p.promptVersion);
+      if (issue) p.errors.push(issue);
+      if (p.promptVersion===2 && speakerSequence(g)!==speakerSequence(original.find(item=>item.id===g.id)))
+        p.warnings.push('화자가 변경되었습니다. 대사와 시선·반응 위치를 함께 확인하세요.');
       if (previousPlan && p.previousId === previousPlan.id) {
         p.previousCuts = previousPlan.shots.map(({num,start,end})=>({num,start,end}));
       }

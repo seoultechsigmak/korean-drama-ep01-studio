@@ -281,7 +281,7 @@
     return {version:'preflight-v1',checked:entries.length,checkpoints,transfers,samples,
       errors:[...new Set(errors)],notes,passed:!errors.length};
   }
-  function actionBeat(entry) {
+  function actionBeat(entry,version) {
     const {cut:c, index, from=0, to=1}=entry;
     const clean = text => String(text||'').replace(/^Action from the script \(silent\):\s*/i,'')
       .replace(/@(IMAGE|AUDIO|VIDEO)\d+/gi,'').replace(/[\r\n|]+/g,' ').trim();
@@ -304,7 +304,10 @@
       const fall = !p.holderId && p.fromZ>p.z && /slips? (?:off|out)|falls?\b|drops?\b|떨어|낙하/i.test(beat[0])
         && (p.z<.15 || (!prior && p.fromZ-p.z>.3));
       const changes = [];
-      if (a!==b && from===0 && to===1) {
+      const cue = version===2 ? globalThis.StudioDirection.supportCue(c,p) : null;
+      if (cue!=null && from===0 && to===1) {
+        if (cue) changes.push(cue);
+      } else if (a!==b && from===0 && to===1) {
         changes.push(a+' → '+b);
         if (prior && p.holderId) changes.push('handoff, receiving grip before release');
         else if (p.holderId && active(p,from)) changes.push('contact before lift');
@@ -318,13 +321,13 @@
     return '#'+index+' '+clean(beat.join(' · '));
   }
 
-  function motionChecks(entries,shots) {
+  function motionChecks(entries,shots,version=1) {
     const byShot = new Map(shots.map(s=>[s.num,[]]));
     for (const entry of entries) byShot.get(entry.num).push(entry);
     const rows = [];
     for (const [num,panels] of byShot) {
       if (!panels.length) throw Error('샷별 동작을 프리비즈와 대조하세요.');
-      rows.push('SH'+String(num).padStart(2,'0')+' | panels '+panels.map(e=>e.index).join(',')+' | '+panels.map(actionBeat).join(' / '));
+      rows.push('SH'+String(num).padStart(2,'0')+' | panels '+panels.map(e=>e.index).join(',')+' | '+panels.map(entry=>actionBeat(entry,version)).join(' / '));
     }
     return [
       'Action constraints for the same timed shots, never extra shots, dialogue or captions. Perform every marked beat once in order. Continue the preceding pose, momentum, gaze, handedness, object count and ownership. Plant feet and shift weight with each step. Keep natural joints and distinct fingers. No sliding, intersections, duplication, teleporting or reset.',

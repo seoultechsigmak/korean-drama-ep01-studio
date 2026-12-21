@@ -20,18 +20,25 @@
     b.onclick = fn;
     return b;
   };
+  const versionName = v => v === 2 ? '버전 2' : '기존';
+  // Group ids include the duration. Preserve the original draft keys for version 1.
+  const editPrefix = g => (g.promptVersion === 2 ? 'production-edit-v2:' : 'production-edit:') + g.id + ':';
   const revision = g => {
     // Keep existing browser drafts keyed to the previous template header.
     const original = g.text.replace(/16:9 · 720p (?=· (?:Audio ON|오디오 켬))/, '16:9 · 1080p ');
     let hash = 2166136261;
     for (let i = 0; i < original.length; ++i) hash = Math.imul(hash ^ original.charCodeAt(i), 16777619);
-    return 'production-edit:' + g.id + ':' + (hash >>> 0);
+    return editPrefix(g) + (hash >>> 0);
   };
   function savedText(g) {
     const key = revision(g);
     if (!edits.has(key)) {
       try {
         let value = localStorage.getItem(key);
+        if (g.promptVersion === 2) {
+          if (value !== null) edits.set(key,value);
+          return value ?? g.text;
+        }
         if (value===null && Object.keys(localStorage).some(k=>k.startsWith('production-edit:'+g.id+':'))) {
           value=StudioVariants.migrateSheet(g,old=>localStorage.getItem(revision(old)));
         }
@@ -75,7 +82,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.directionPolicy !== 'direction-v2' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -312,21 +319,22 @@
 
   function handoff(plans) {
     const body = modal('이 PC에서 생성 검토');
+    body.append(el('strong',plans[0].episode+'화 · '+plans[0].limit+'초 · 프롬프트 '+versionName(plans[0].promptVersion)+' · '+plans.length+'묶음'));
     body.append(el('p', start + '를 먼저 실행해 주세요. 이 컴퓨터에서 이미지와 음성 레퍼런스 제작을 승인하고, 완성된 자료를 확인한 뒤 영상 제작을 따로 승인합니다.'));
     body.append(el('p', individualPolicy, 'prod-meta'));
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
       const popup = window.open(local + '/?episode=' + encodeURIComponent(plans[0].episode) +
-        '&tab=prompts&limit=' + plans[0].limit + (layoutKey()?'&layout='+layoutKey():'') + '#review', '_blank');
+        '&tab=prompts&limit=' + plans[0].limit + '&promptVersion=' + plans[0].promptVersion + (layoutKey()?'&layout='+layoutKey():'') + '#review', '_blank');
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1','studio-ready-references-first-v1','studio-ready-physical-action-v1'].includes(e.data)) {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1','studio-ready-references-first-v1','studio-ready-physical-action-v1','studio-ready-preflight-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
-          body.append(el('p','동작 검수를 지원하는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
+          body.append(el('p','프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-preflight-v1') return;
+        if (e.data !== 'studio-ready-direction-v2') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -351,8 +359,8 @@
   }
 
   function review(plans, estimateOnly = false) {
-    if (!globalThis.StudioCast || !plans.length || ![30,45].includes(plans[0].limit) || plans.some(p=>p.limit!==plans[0].limit || (!p.errors?.length&&(p.stageVersion!=='previs-v1'||p.previsAudit?.version!=='preflight-v1'||!p.previsAudit.passed)))) {
-      modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이만 선택하세요.'));
+    if (!globalThis.StudioCast || !plans.length || ![30,45].includes(plans[0].limit) || ![1,2].includes(plans[0].promptVersion) || plans.some(p=>p.promptVersion!==plans[0].promptVersion || p.limit!==plans[0].limit || (!p.errors?.length&&(p.stageVersion!=='previs-v1'||p.previsAudit?.version!=='preflight-v1'||!p.previsAudit.passed)))) {
+      modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이와 프롬프트 버전을 선택하세요.'));
       return;
     }
     if (!onPC) return handoff(plans);
@@ -364,7 +372,7 @@
     const check = button('폴더와 예상 비용 확인', prepare, 'primary');
     const shots = plans.reduce((a, p) => a + p.shots.length, 0);
     box.append(el('strong', plans[0].episode + '화 · ' + plans[0].limit + '초 버전 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
-      el('p', layout+' · '+StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'),
+      el('p', layout+' · 프롬프트 '+versionName(plans[0].promptVersion)+' · '+StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'),
       el('p','먼저 이미지와 음성을 준비합니다. 실제 자료를 확인하고 영상 제작을 따로 승인해 주세요.','reference-step'));
     const assets = StudioAssets.panel({box, plans, post, el, button, answer});
     const all = new Set(plans.map(p => p.id));
@@ -457,7 +465,7 @@
         // The server accepts only the local attachment token, never client paths or a
         // full scene graph. Keep the latter with the reviewer on this computer.
         const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
-        const q = await post('prepare', {preflightPolicy:'preflight-v1',motionPolicy:'physical-action-v1',layout:layoutKey()||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
+        const q = await post('prepare', {directionPolicy:'direction-v2',preflightPolicy:'preflight-v1',motionPolicy:'physical-action-v1',layout:layoutKey()||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
         if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9' ||
             ![q.referenceCost,q.videoCost,q.total].every(n=>Number.isFinite(n)&&n>=0)) {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
@@ -549,8 +557,103 @@
     return {report,blocked};
   }
 
+  // Use the same interval order as the shot planner, including CONTINUE cues.
+  function cutExcerpts(text) {
+    const cuts = [], directions = new Map();
+    let cut, inDirection = false;
+    for (const line of text.split(/\r?\n/)) {
+      const s = line.trim();
+      if (s === 'DIRECTION V2') inDirection = true;
+      if (inDirection) {
+        const cue = /^P(\d+)\s*·\s*(.*)/.exec(s);
+        if (cue) directions.set(Number(cue[1]),s);
+        if (s === 'END DIRECTION V2') inDirection = false;
+        continue;
+      }
+      if (!s) cut = null;
+      if (StudioShotPlan.timeline(s,[]).intervals) {
+        cut = [];
+        cuts.push(cut);
+      }
+      if (cut) cut.push(line);
+    }
+    return {cuts:cuts.map(lines=>lines.join('\n')),directions};
+  }
+
+  function comparePrompts({data,episode,g,getGroups,promptVersion,changeVersion}) {
+    const body = modal(g.display_name + ' · ' + g.limit + '초 · 버전 비교');
+    dialog.classList.add('prompt-compare');
+    const picker = el('select');
+    picker.setAttribute('aria-label','비교할 컷');
+    const ranges = StudioShotPlan.timeline(g.text,[]).ranges;
+    g.shot_ids.forEach((id,i)=>{
+      const range = ranges[i];
+      const number = data.items.find(item=>item.id===id)?.number || id;
+      picker.add(new Option('컷 '+number+(range?'　'+range.start+'–'+range.end+'초':''),String(i)));
+    });
+    picker.add(new Option('묶음 전체 · 최종 프롬프트','all'));
+    const controls = el('div',undefined,'compare-tools');
+    controls.append(picker,el('span','버전을 바꾸면 이 회차의 모든 묶음에 적용됩니다. 편집 내용은 버전별로 보관합니다.','prod-meta'));
+    const columns = el('div',undefined,'compare-columns');
+    body.append(controls,columns);
+    const renderers = [];
+    for (const version of [1,2]) {
+      const groups = getGroups(version);
+      const base = groups.find(item=>item.id===g.id);
+      if (!base || base.shot_ids.join()!==g.shot_ids.join()) {
+        body.append(el('p','비교할 묶음의 컷 구성이 다릅니다. 제작실을 새로고침해 주세요.','prod-warn'));
+        return;
+      }
+      const p = finalPlan(data,episode,groups,base);
+      const text = edited(base).text;
+      const {cuts,directions} = cutExcerpts(text);
+      const section = el('section');
+      section.dataset.compareVersion = version;
+      const head = el('div',undefined,'compare-head');
+      head.append(el('strong',versionName(version)+(savedText(base)!==base.text?' · 수정본':'')));
+      if (promptVersion === version) head.append(el('span','사용 중','prod-meta'));
+      else head.append(button(versionName(version)+' 사용',()=>{
+        dialog.close();
+        changeVersion(version,g.id);
+      }));
+      section.append(head);
+      if (p.errors.length) section.append(el('p','편집 중인 본문을 표시합니다. '+p.errors.join(' · '),'prod-warn'));
+      const excerpt = el('pre');
+      const note = el('p',undefined,'compare-direction');
+      section.append(excerpt,note);
+      columns.append(section);
+      renderers.push(()=>{
+        const index = Number(picker.value);
+        const all = picker.value === 'all';
+        const matched = cuts.length === g.shot_ids.length;
+        excerpt.textContent = all ? (p.errors.length ? text : p.prompt) :
+          matched ? cuts[index] : '편집한 시간 표기를 확인해 주세요.';
+        excerpt.scrollTop = 0;
+        note.textContent = directions.get(index+1) || '';
+        note.hidden = all || !matched || !note.textContent;
+      });
+    }
+    picker.onchange = ()=>renderers.forEach(show=>show());
+    picker.onchange();
+  }
+
+  function exportPrompts({data,episode,groups,limit,promptVersion,download}) {
+    const plans = StudioVariants.plans(data,episode,groups,groups,edited);
+    const errors = plans.filter(p=>p.errors.length || !p.stageVersion || !p.prompt || p.promptVersion!==promptVersion);
+    if (errors.length || plans.length!==groups.length) {
+      const body = modal('저장 전 확인');
+      body.append(el('p','전체 묶음의 최종 프롬프트가 준비돼야 저장할 수 있습니다.'));
+      for (const p of errors) body.append(el('p',p.id+' · '+(p.errors.join(' · ')||'구도와 프롬프트 버전을 확인해 주세요.'),'prod-warn'));
+      return;
+    }
+    const name = episode+'화_'+limit+'초_프롬프트V'+promptVersion+'_전체.txt';
+    const title = episode+'화 · '+StudioAssets.title(limit)+' · '+limit+'초 · 프롬프트 '+versionName(promptVersion)+' · '+plans.length+'묶음';
+    const prompts = plans.map(p=>'===== '+p.id+' =====\n\n'+p.prompt);
+    download(name,'\uFEFF'+[title,...prompts].join('\n\n\n'),'text/plain;charset=utf-8');
+  }
+
   let renderNumber = 0;
-  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, previousLayout, referenceHTML}) {
+  function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, previousLayout, referenceHTML, promptVersion, choosePromptVersion, download}) {
     const current = ++renderNumber;
     if (!['prompts','previs'].includes(tab)) return;
     if (onPC && tab==='prompts' && location.hash==='#estimate' && groups.length && !scope && !query) {
@@ -583,7 +686,7 @@
     options.setAttribute('role','group');
     options.setAttribute('aria-label','생성 묶음 최대 길이');
     for (const seconds of [45,30]) {
-      const count = layoutGroups(data, episode, seconds).filter(g => !scope || g.scene_id === scope).length;
+      const count = layoutGroups(data, episode, seconds, promptVersion).filter(g => !scope || g.scene_id === scope).length;
       const choice = button(seconds+'초', () => {
         if (limit !== seconds) chooseLimit(seconds);
       });
@@ -615,8 +718,9 @@
       bar.after(report);
       const next = button('구도 확인 완료 · 프롬프트로', () => {
         if(blocked.length)return;
-        for (const seconds of [45,30]) {
-          for (const g of layoutGroups(data, episode, seconds)) {
+        // Camera framing is shared. Each plan still has to pass its own preflight.
+        for (const seconds of [45,30]) for (const version of [1,2]) {
+          for (const g of layoutGroups(data, episode, seconds, version)) {
             if (!scope || g.scene_id === scope) reviewed.add(g);
           }
         }
@@ -632,6 +736,57 @@
       return;
     }
     const rows = [];
+    const getGroups = version => layoutGroups(data,episode,limit,version);
+    const drafts = new Set(edits.keys());
+    try { for (const key of Object.keys(localStorage)) drafts.add(key); } catch {}
+    const oldDrafts = [...drafts].filter(key=>key.startsWith('production-edit:'));
+    function hasOldDraft(g) {
+      if (promptVersion!==2 || !oldDrafts.length) return false;
+      const legacy = getGroups(1).find(base=>base.id===g.id);
+      if (!legacy) return false;
+      if (savedText(legacy)!==legacy.text) return true;
+      return oldDrafts.some(key=>key.startsWith(editPrefix(legacy)) && key!==revision(legacy));
+    }
+    function changeVersion(version,id) {
+      if (version === promptVersion) return;
+      const saved = new Map(rows.map(({g,pick,card})=>[g.id,{
+        checked:pick.checked, open:card.querySelector('textarea.prompt-text').closest('details').open
+      }]));
+      const top = rows.find(row=>row.g.id===id)?.card.getBoundingClientRect().top;
+      choosePromptVersion(version);
+      let target = panel.querySelector('[data-prompt-version="'+version+'"]');
+      let trigger;
+      for (const card of panel.querySelectorAll('#prompt-list .prompt-card')) {
+        const old = saved.get(card.dataset.prompt);
+        const pick = card.querySelector('.prod-agree input');
+        if (!old || !pick) continue;
+        card.querySelector('textarea.prompt-text').closest('details').open = old.open;
+        pick.checked = old.checked && !pick.disabled;
+        trigger = pick;
+        if (card.dataset.prompt===id) {
+          target = card.querySelector('[data-compare-prompt]');
+          window.scrollBy(0,card.getBoundingClientRect().top-top);
+        }
+      }
+      trigger?.dispatchEvent(new Event('change'));
+      target?.focus({preventScroll:true});
+    }
+    const settings = el('div',undefined,'prompt-version-row');
+    const versions = el('div',undefined,'variant-options');
+    versions.setAttribute('role','group');
+    versions.setAttribute('aria-label','프롬프트 버전');
+    for (const version of [1,2]) {
+      const choice = button(versionName(version),()=>changeVersion(version));
+      choice.dataset.promptVersion = version;
+      choice.setAttribute('aria-pressed',String(version===promptVersion));
+      versions.append(choice);
+    }
+    const saveAll = button('회차 전체 TXT 저장',()=>exportPrompts({data,episode,groups,limit,promptVersion,download}));
+    saveAll.dataset.saveAllPrompts = episode;
+    saveAll.title = episode+'화 · '+limit+'초 · '+versionName(promptVersion)+' · 전체 '+groups.length+'묶음의 최종 프롬프트';
+    settings.append(el('strong','프롬프트'),versions,el('span',promptVersion===2 ?
+      '컷별 시선과 동작, 대사 타이밍과 현장음을 구체화합니다.' : '기존 프롬프트와 이 브라우저에 저장한 편집본을 사용합니다.','prod-meta'),saveAll);
+    picker.append(settings);
     function refreshVoices() {
       for (const {g,card} of rows) {
         const active = edited(g);
@@ -691,7 +846,7 @@
         if (changed) edits.set(key, area.value); else edits.delete(key);
         reset.hidden = !changed;
         try {
-          if (changed || g.text.includes('Keep the labelled teacher’s laptop') || g.previousVoiceText || (g.previousTemplate && localStorage.getItem(revision(g.previousTemplate))!==null) || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)) {
+          if (changed || (g.promptVersion !== 2 && (g.text.includes('Keep the labelled teacher’s laptop') || g.previousVoiceText || (g.previousTemplate && localStorage.getItem(revision(g.previousTemplate))!==null) || (g.limit===45 && g.sourceGroup && localStorage.getItem(revision(g.sourceGroup))!==null)))) {
             localStorage.setItem(key, area.value);
           } else localStorage.removeItem(key);
           info.textContent = changed ? '수정본 저장됨' : '제작실 원문';
@@ -702,14 +857,17 @@
       area.readOnly = false;
       area.oninput = save;
       area.onchange = refreshVoices;
-      card.querySelector('.prompt-actions').prepend(selector, button('프롬프트 수정', () => {
+      const compare = button('버전 비교',()=>comparePrompts({data,episode,g,getGroups,promptVersion,changeVersion}));
+      compare.dataset.comparePrompt = g.id;
+      card.querySelector('.prompt-actions').prepend(selector, compare, button('프롬프트 수정', () => {
         details.open = true; area.focus(); area.scrollIntoView({block:'center'});
       }));
       details.append(info, reset);
+      if (promptVersion===2) details.append(el('p','DIRECTION V2에서 컷별 연출을 수정할 수 있습니다. P는 프리비즈 칸 번호, SH는 영상의 샷 번호입니다. 번호와 순서를 유지하세요.','prod-meta'));
       details.append(el('p','편집한 대사와 연기 지시에 검토한 구도를 결합합니다. 기존 자동 구도 메모는 교체되며, 복사·저장에는 최종 프롬프트가 사용됩니다.','prod-meta'));
       card.querySelector('.prompt-actions').append(button('구도표·최종 프롬프트',()=>{
         const p=finalPlan(data,episode,groups,g);
-        const box=modal(g.display_name+' · '+limit+'초');
+        const box=modal(g.display_name+' · '+limit+'초 · '+versionName(promptVersion));
         if(!p||p.errors.length){
           box.append(el('p',p?.errors.join(' · ')||'구도표를 준비하지 못했습니다.','prod-warn'));
           return;
@@ -723,9 +881,12 @@
       // A different camera plan changes the revision key. Keep older handwritten
       // notes accessible without silently restoring old staging over the new one.
       try {
-        const prefix='production-edit:'+g.id+':';
+        const prefix=editPrefix(g);
+        if (hasOldDraft(g)) {
+          card.querySelector('.prompt-head').after(el('p','기존 버전의 편집본은 따로 보관합니다. 기존 탭에서 확인할 수 있습니다.','variant-note'));
+        }
         const originals=new Set([g.text,area.value,g.previousVoiceText,g.previousTemplate?.text, g.sourceGroup?.text]);
-        for (const id of Object.keys(localStorage)) {
+        for (const id of drafts) {
           if (id===key || !id.startsWith(prefix)) continue;
           const text=localStorage.getItem(id);
           if (!text || originals.has(text)) continue;
@@ -778,7 +939,7 @@
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-preflight-v1', pages);
+      window.opener.postMessage('studio-ready-direction-v2', pages);
     } else await findPending(true);
   }
   function finalPlan(data,episode,groups,g) {
