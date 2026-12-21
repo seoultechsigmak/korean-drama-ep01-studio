@@ -34,7 +34,7 @@
     const boards=items.filter(e=>e.r.previsSheet);
     const rows=items.filter(e=>!e.r.previsSheet);
     const needVoice = rows.some(({r})=>r.role==='audio' && auto(r));
-    assets.append(el('h3','01　에셋 준비'),el('p','공통 캐릭터시트와 v3 음성을 사용합니다. 새 의상이 필요할 때만 인물별로 변경을 선택하세요. 일상 소품의 위치와 동작은 구도표로 지시합니다. 지정한 소품만 회색 배경에 한 개씩 정사각형으로 생성합니다. 장소 사진과 구도표는 원본 그대로 첨부합니다.','prod-meta'));
+    assets.append(el('h3','01　이미지·음성 레퍼런스'),el('p','등록된 인물 시트, 장소 사진, 프리비즈 구도표와 v3 음성을 먼저 사용합니다. 새 의상이 필요할 때만 의상 변경을 선택하세요. 필요한 음성이 없으면 목소리를 고르거나 파일을 첨부해 주세요.','prod-meta'));
     const native = [...new Set(plans.flatMap(p=>p.nativeSpeakers||[]))];
     assets.append(el('p','프리비즈 구도표 '+boards.length+'장 · 변경된 동선과 물건의 시작·끝 상태 포함 · 각 묶음에서 미리보기 가능','prod-meta'));
     if (native.length) assets.append(el('p','모델 기본 음성 · '+native.join(', ')+' — 한 묶음에서만 말해 별도 음성 파일이나 목소리 선택이 필요 없습니다.','prod-meta'));
@@ -187,7 +187,7 @@
       }
       assets.append(details);
     }
-    box.append(assets,el('h3','02　씬별 영상'),el('p','같은 씬의 직전 검수본과 누적 이미지, 이번 묶음에서 말하는 주요 인물과 반복 단역의 음성만 연결합니다.','prod-meta'));
+    box.append(assets,el('h3','02　영상 제작 계획'),el('p','같은 씬의 직전 검수본과 누적 이미지, 이번 묶음에서 말하는 주요 인물과 반복 단역의 음성만 연결합니다. 레퍼런스를 검토하고 영상을 별도로 승인해야 영상 생성을 시작합니다.','prod-meta'));
     return {
       quoted(assets) {
         for(const [type,summary] of summaries) {
@@ -233,5 +233,139 @@
       }
     };
   }
-  globalThis.StudioAssets = {title,panel,directions};
+  // Use the file bound to this review, including any corrected or newly
+  // created image. A catalog thumbnail cannot stand in for this file.
+  function reviewFiles({box, review, post, el, button, onReady}) {
+    const owner = box.closest('dialog');
+    const active = () => owner.open && box.isConnected;
+    const urls = new Set();
+    const assets = review.assets;
+    const queue = [];
+    let viewer;
+    owner.addEventListener('close', () => {
+      viewer?.close();
+      box.querySelectorAll('audio').forEach(a=>a.pause());
+      for (const url of urls) URL.revokeObjectURL(url);
+    }, {once:true});
+
+    function enlarge(src, label) {
+      const d = el('dialog',undefined,'reference-viewer');
+      viewer = d;
+      const bar = el('div', undefined, 'dialog-head');
+      const photo = el('img');
+      photo.alt = label;
+      photo.src = src;
+      const frame = el('div',undefined,'reference-frame');
+      frame.append(photo);
+      const zoom = button('원본 크기', () => {
+        const full = frame.classList.toggle('original-size');
+        zoom.textContent = full ? '화면에 맞추기' : '원본 크기';
+      });
+      bar.append(el('strong',label),zoom,button('닫기',()=>d.close()));
+      d.setAttribute('aria-label',label+' 확대');
+      d.append(bar,frame);
+      document.body.append(d);
+      d.onclose=()=>d.remove();
+      d.showModal();
+    }
+
+    const types = {...labels,previs:'프리비즈 구도표',video:'연결 영상'};
+    const byType = new Map();
+    for (const file of assets) {
+      const type = file.kind==='video' ? 'video' : file.kind==='audio' ? 'voice'
+        : ['board','previs','previsSheet'].includes(file.category) ? 'previs'
+        : ['character','prop','location'].includes(file.category) ? file.category : 'etc';
+      if (!byType.has(type)) byType.set(type,[]);
+      byType.get(type).push(file);
+    }
+    const groupName = id => {
+      const match=/-S(\d+)-(?:30|45)s-G(\d+)$/.exec(id);
+      return match ? 'S#'+Number(match[1])+' 묶음 '+Number(match[2]) : id;
+    };
+    const count=el('p',undefined,'prod-meta');
+    count.setAttribute('role','status');
+    box.append(count);
+    let ready=0, failed=0;
+    const update=()=>{
+      count.textContent='이미지·음성 '+ready+' / '+queue.length+'개 확인 가능'+
+        (failed?' · '+failed+'개 불러오기 실패. 해당 자료를 다시 불러와 주세요.':'');
+      count.className=failed?'prod-warn':'prod-meta';
+      onReady(ready === queue.length);
+    };
+    for (const type of ['character','location','prop','previs','etc','voice','video']) {
+      const items=byType.get(type);
+      if (!items) continue;
+      const grid=el('div',undefined,'reference-grid-review');
+      box.append(el('h3',types[type]+' · '+items.length+'개'),grid);
+      for(const file of items){
+        const card=el('article',undefined,'reference-card');
+        card.dataset.kind=file.kind;
+        const preview=el('div',undefined,'reference-media');
+        const label=file.label || types[type];
+        const text=el('div',undefined,'reference-caption');
+        text.append(el('strong',label),el('p',(file.groups||[]).map(groupName).join(' · '),'prod-meta'));
+        card.append(preview,text);
+        grid.append(card);
+        if(file.kind==='video'){
+          preview.append(el('span','직전 검수본 연결','prod-meta'));
+          continue;
+        }
+        preview.textContent='불러오는 중…';
+        async function load(){
+          if (!active()) return;
+          preview.textContent='불러오는 중…';
+          let url;
+          try {
+            const {content,mime}=await post('reference',{id:review.id,key:file.key});
+            if(!active())return;
+            const image=file.kind==='image';
+            if(!content || !(image ? /^image\/(png|jpeg|webp|avif|gif)$/i : /^audio\/[\w.+-]+$/i).test(mime)) {
+              throw Error('미리 볼 수 없는 파일입니다.');
+            }
+            const bytes=Uint8Array.from(atob(content),s=>s.charCodeAt(0));
+            url=URL.createObjectURL(new Blob([bytes],{type:mime}));
+            urls.add(url);
+            const media=el(image?'img':'audio');
+            if (image) media.alt=label;
+            else {
+              media.controls=true;
+              media.preload='metadata';
+              media.setAttribute('aria-label',label+' 듣기');
+              media.onplay=()=>box.querySelectorAll('audio').forEach(a=>{if(a!==media)a.pause();});
+            }
+            await new Promise((resolve,reject)=>{
+              const timer=setTimeout(()=>reject(Error('불러오기 시간이 초과되었습니다.')),30000);
+              media[image?'onload':'onloadedmetadata']=()=>{clearTimeout(timer);resolve();};
+              media.onerror=()=>{clearTimeout(timer);reject(Error('파일을 열 수 없습니다.'));};
+              media.src=url;
+            });
+            if(!active())return;
+            if(image){
+              const open=button('',()=>enlarge(url,label),'reference-expand');
+              open.setAttribute('aria-label',label+' 확대');
+              open.append(media,el('span','확대'));
+              preview.replaceChildren(open);
+            }else preview.replaceChildren(media);
+            ready++;
+          }catch(err){
+            if(url){URL.revokeObjectURL(url);urls.delete(url);}
+            if(!active())return;
+            failed++;
+            preview.replaceChildren(el('span',err.message,'prod-warn'),button('다시 불러오기',()=>{
+              failed--;update();void load();
+            },'reference-retry'));
+          }
+          update();
+        }
+        queue.push(load);
+      }
+    }
+    update();
+    let next=0;
+    async function worker(){
+      while(active() && next<queue.length)await queue[next++]();
+    }
+    for(let n=0;n<Math.min(3,queue.length);n++)void worker();
+  }
+  globalThis.StudioAssets = {title,panel,directions,reviewFiles};
 })();

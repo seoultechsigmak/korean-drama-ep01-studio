@@ -75,7 +75,7 @@
     if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
       const info = await (await fetch('/api/session', {cache:'no-store'})).json();
-      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'scene-color-v1') throw Error('실행기를 최신 버전으로 업데이트한 뒤 다시 열어 주세요.');
+      if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.videoPolicy !== 'references-first-v1' || !StudioAssets.reviewFiles) throw Error('레퍼런스와 영상을 따로 승인할 수 있는 최신 제작실 실행기로 다시 열어 주세요.');
       session = info.token;
     }
     const headers = {'X-Studio-Token': session};
@@ -84,7 +84,8 @@
     let response;
     try {
       response = await fetch('/api/' + action, {
-        method: 'POST', headers, body: file || JSON.stringify(data)
+        method: 'POST', headers, body: file || JSON.stringify(data),
+        signal: action==='reference' ? globalThis.AbortSignal?.timeout?.(45000) : undefined
       });
     } catch {
       throw Error('로컬 제작실 연결이 끊겼습니다. ' + start + '를 연 뒤 진행 내역을 확인하세요.');
@@ -128,21 +129,141 @@
     if (checking.length) row.append(el('p', '검수 대기 · ' + labels(checking), 'prod-meta'));
   }
 
+  const credits = value => Number(value.toFixed(6)).toLocaleString('ko-KR',{maximumFractionDigits:6})+' 크레딧';
+  function costs(rows){
+    const bar=el('dl',undefined,'reference-costs');
+    for(const [name,amount] of rows){
+      const item=el('div');
+      item.append(el('dt',name),el('dd',credits(amount)));
+      bar.append(item);
+    }
+    return bar;
+  }
+  function notice(review) {
+    const bar=document.getElementById('reference-notice');
+    if(!bar)return;
+    bar.hidden=!review;
+    bar.replaceChildren();
+    if(review)bar.append(el('strong',review.episode+'화 · '+review.seconds+'초 레퍼런스 검토 대기'),
+      button('레퍼런스 검토하기',()=>historyPanel(),'primary'));
+  }
+
+  function referencePanel(box,d,review) {
+    const {id,episode,seconds,spent,cap,videoCost,groups}=review;
+    const section=el('section');
+    section.id='reference-review';
+    d.classList.add('reference-dialog');
+    box.prepend(section);
+    const header=el('div',undefined,'reference-intro');
+    header.append(el('strong',episode+'화 · '+seconds+'초 · '+StudioAssets.title(seconds)+' · 영상 '+groups.length+'개'),
+      el('p','실제 제작에 사용할 자료입니다. 사진은 눌러서 확대하고 음성은 재생해 확인해 주세요. 영상은 아직 제출하지 않았습니다.'),
+      costs([['레퍼런스 사용액',spent],['영상 예상액',videoCost],['전체 상한',cap]]));
+    const plan=el('details',undefined,'prod-entry');
+    plan.append(el('summary','묶음별 영상 프롬프트와 예상 비용'));
+    for(const g of groups){
+      const entry=el('details');
+      entry.append(el('summary',g.id+' · '+g.seconds+'초 · '+credits(g.cost)),el('pre',g.prompt));
+      plan.append(entry);
+    }
+    const files=el('div');
+    const controls=el('div',undefined,'reference-confirm');
+    const agree=el('input');
+    agree.id='video-consent';
+    agree.type='checkbox';
+    agree.disabled=true;
+    const confirmation=el('label',undefined,'prod-agree');
+    confirmation.append(agree,'이미지와 음성을 확인했습니다. 전체 상한 안에서 영상 생성, 검수와 통과한 컷 업로드를 승인합니다.');
+    const approve=button('영상 제작 승인',e=>submit(e,false),'primary');
+    approve.id='approve-video';
+    approve.disabled=true;
+    const discard=button('대기 해제',e=>submit(e,true));
+    discard.id='discard-references';
+    const actions=el('div',undefined,'prod-actions');
+    const error=el('div');
+    error.setAttribute('role','alert');
+    const enough=spent+videoCost<=cap+1e-6;
+    if(!enough)error.append(el('p','영상 예상액이 남은 상한을 초과합니다. 대기를 해제하고 제작 범위를 다시 선택해 주세요.','prod-warn'));
+    actions.append(approve,discard);
+    controls.append(el('h3','영상 제작 전 최종 확인'),
+      el('p','남은 상한 '+credits(Math.max(0,cap-spent))+' · 영상 보정은 로컬에서만 합니다.','prod-meta'),
+      confirmation,error,actions,
+      el('p','대기를 해제해도 만든 자료는 남습니다. 이미 사용한 크레딧은 반환되지 않습니다.','prod-meta'));
+    section.append(header,plan,files,controls);
+    let loaded=false, sending=false;
+    function update() {
+      agree.disabled=sending||!loaded||!enough;
+      approve.disabled=agree.disabled||!agree.checked;
+      discard.disabled=sending;
+    }
+    agree.onchange=update;
+    StudioAssets.reviewFiles({box:files,review,post,el,button,onReady:ready=>{
+      loaded=ready;
+      if(!ready)agree.checked=false;
+      update();
+    }});
+    async function submit(event,release) {
+      if(!event.isTrusted || sending || !d.open || !section.isConnected)return;
+      if(release){
+        if(!window.confirm('영상 제작 대기를 해제할까요? 새로 결제되지 않으며 만든 에셋은 그대로 남습니다. 이미 사용한 크레딧은 반환되지 않습니다.'))return;
+      }else if(!loaded||!enough||!agree.checked||approve.disabled)return;
+      sending=true;
+      update();
+      error.replaceChildren(el('p',release?'대기를 해제하고 있습니다…':'영상 제작을 시작하고 있습니다…','prod-meta'));
+      try{
+        if(release)await post('discard',{id,discard:true});
+        else await post('video',{id,reviewed:true,approved:true,limit:cap});
+        notice(null);
+        if(d.open)void historyPanel();
+      }catch(err){
+        // The server may have accepted the request before the connection
+        // closed. Re-query its state before allowing another approval.
+        error.replaceChildren(el('p',err.message,'prod-warn'),button('진행 내역 다시 확인',()=>historyPanel()));
+      }
+    }
+  }
+
+  // Keep pending reviews discoverable after closing the dialog, restarting
+  // the launcher or refreshing the page. This only reads server state.
+  let statusTimer;
+  async function findPending(open,showBusy=false) {
+    clearTimeout(statusTimer);
+    try{
+      const state=await post('status');
+      if(dialog?.open)return true;
+      notice(state.referenceReview);
+      if(open && (state.referenceReview || (showBusy&&state.busy)) && !document.querySelector('dialog[open]')){
+        void historyPanel();
+        return true;
+      }else if(state.busy)statusTimer=setTimeout(()=>findPending(false),4000);
+    }catch{/* A fresh Mac may still need project selection. The history button can retry. */}
+    return false;
+  }
+
   async function historyPanel() {
+    clearTimeout(statusTimer);
     const box = modal('영상 생성 내역');
     const d = dialog;
+    let busy=false;
+    d.addEventListener('close',()=>{if(busy)void findPending(false);},{once:true});
     const read = async () => {
       if (!d.open) return;
       try {
         const state = await post('status');
         if (!d.open) return;
+        busy=state.busy;
+        notice(state.referenceReview);
         box.replaceChildren(el('p', state.output, 'prod-meta'));
+        if(!busy && state.referenceReview){
+          d.querySelector('h2').textContent='레퍼런스 검토';
+          referencePanel(box,d,state.referenceReview);
+          box.append(el('h3','영상 생성 내역'));
+        }
         if (state.message) box.append(el('strong', [state.current, state.message].filter(Boolean).join(' · ')));
         if (state.error) box.append(el('p', state.error, 'prod-warn'));
         if (state.busy) {
           box.append(el('p', '이번 제출 견적 ' + state.cost + ' 크레딧 · 제작실 실행 창을 열어 두세요.'));
           polling = setTimeout(read, 2500);
-        } else if (!state.history.length) box.append(el('p', '아직 제출한 영상이 없습니다.'));
+        } else if (!state.history.length && !state.referenceReview) box.append(el('p', '아직 제출한 영상이 없습니다.'));
         for (const item of state.history) {
           const row = el('section', undefined, 'prod-entry');
           const individualDone = item.individual?.pending?.length === 0 && item.individual?.checking?.length === 0;
@@ -163,7 +284,7 @@
             for (const warning of item.result.warnings) row.append(el('p', warning, 'prod-warn'));
           } else if (!item.job) {
             row.append(el('p', '제출 확인 중 · 작업 번호가 없으면 중복 생성이 차단됩니다.', 'prod-warn'));
-          } else if (!state.busy && !individualDone) {
+          } else if (!state.busy && !state.referenceReview && !individualDone) {
             row.append(button('같은 작업 이어받기', async e => {
               e.currentTarget.disabled = true;
               try { await post('resume', {id:item.id}); await read(); }
@@ -172,7 +293,7 @@
           }
           box.append(row);
         }
-      } catch (err) { box.replaceChildren(el('p', err.message, 'prod-warn')); }
+      } catch (err) { box.replaceChildren(el('p', err.message, 'prod-warn'),button('다시 확인',read)); }
     };
     box.append(el('p', '진행 상황 확인 중…'));
     await read();
@@ -180,7 +301,7 @@
 
   function handoff(plans) {
     const body = modal('이 PC에서 생성 검토');
-    body.append(el('p', start + '를 먼저 실행하세요. 이 컴퓨터의 제작실에서 선택한 묶음과 수정본을 검토하고 승인할 수 있습니다.'));
+    body.append(el('p', start + '를 먼저 실행해 주세요. 이 컴퓨터에서 이미지와 음성 레퍼런스 제작을 승인하고, 완성된 자료를 확인한 뒤 영상 제작을 따로 승인합니다.'));
     body.append(el('p', individualPolicy, 'prod-meta'));
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
@@ -189,12 +310,12 @@
       if (!popup) return;
       const ready = e => {
         if (e.source !== popup || e.origin !== local) return;
-        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1'].includes(e.data)) {
+        if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
-          body.append(el('p','새 분할과 로컬 색보정이 적용된 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
+          body.append(el('p','레퍼런스와 영상을 따로 승인할 수 있는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
           return;
         }
-        if (e.data !== 'studio-ready-scene-color-v1') return;
+        if (e.data !== 'studio-ready-references-first-v1') return;
         window.removeEventListener('message', ready);
         popup.postMessage({kind:'review-studio', plans}, local);
       };
@@ -205,7 +326,7 @@
 
   function configureMac() {
     const box = modal('Mac 생성 설정');
-    const note = el('p', '연결한 힉스필드 계정에서 크레딧을 사용할 프로젝트와 Mac에 영상을 저장할 폴더를 선택합니다. 힉스필드 폴더와 영상은 최종 승인 후 생성됩니다.');
+    const note = el('p', '힉스필드 프로젝트와 Mac의 영상 저장 폴더를 선택합니다. 레퍼런스 제작과 영상 제작은 각각 승인한 뒤에만 시작합니다.');
     const select = button('프로젝트와 저장 폴더 선택', async () => {
       select.disabled = true;
       note.textContent = '힉스필드 연결을 확인 중입니다. Mac의 선택 창에서 프로젝트와 저장 폴더를 지정하세요.';
@@ -225,14 +346,15 @@
     }
     if (!onPC) return handoff(plans);
     const layout = new URLSearchParams(location.search).get('layout')==='previous'?'기존 작업용':'앞 묶음 우선';
-    const box = modal('3　힉스필드 생성 검토');
+    const box = modal('레퍼런스 제작 검토');
     const d = dialog, inputs = [], problems = [], fields = new Map();
     const answer = el('section', undefined, 'prod-summary');
     answer.setAttribute('aria-live', 'polite');
     const check = button('폴더와 예상 비용 확인', prepare, 'primary');
     const shots = plans.reduce((a, p) => a + p.shots.length, 0);
     box.append(el('strong', plans[0].episode + '화 · ' + plans[0].limit + '초 버전 · 영상 ' + plans.length + '개 · 샷 ' + shots + '개'),
-      el('p', layout+' · '+StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'));
+      el('p', layout+' · '+StudioAssets.title(plans[0].limit)+' · 720p · 16:9 · 오디오 포함', 'prod-meta'),
+      el('p','먼저 이미지와 음성을 준비합니다. 실제 자료를 확인하고 영상 제작을 따로 승인해 주세요.','reference-step'));
     const assets = StudioAssets.panel({box, plans, post, el, button, answer});
     const all = new Set(plans.map(p => p.id));
     for (const p of plans) {
@@ -323,7 +445,8 @@
         // full scene graph. Keep the latter with the reviewer on this computer.
         const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
         const q = await post('prepare', {workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1', reviewed:true, plans:submitted, resolution:'720p', aspect_ratio:'16:9'});
-        if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9') {
+        if (q.model!==plans[0].model || !q.assets || q.limit !== plans[0].limit || q.resolution !== '720p' || q.aspect_ratio !== '16:9' ||
+            ![q.referenceCost,q.videoCost,q.total].every(n=>Number.isFinite(n)&&n>=0)) {
           throw Error('로컬 제작실의 설정이 다릅니다. ' + start + '를 다시 실행한 뒤 새로고침하세요.');
         }
         if (!d.open) return;
@@ -338,33 +461,47 @@
           const p = plans.find(p => p.id === line.id);
           for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
         }
-        answer.append(el('strong', '예상 합계 ' + q.total + ' 크레딧'), el('p',
-          '예상 합계는 이미지 수정 비용을 제외한 금액입니다. 여유 금액이 있어도 영상 수정에는 사용하지 않습니다. 승인 상한을 넘는 작업은 제출하지 않습니다. 승인 대기 시간은 15분입니다.', 'prod-meta'));
-        const budget = el('label', '허용할 최대 크레딧　');
+        answer.append(costs([['이미지·음성 예상액',q.referenceCost],['영상 예상액',q.videoCost],['예상 합계',q.total]]),
+          el('p','이번 승인으로 이미지와 음성만 준비합니다. 예상 합계에 이미지 수정 비용은 포함되지 않습니다. 영상 비용은 다음 승인 전까지 청구되지 않습니다.','reference-step'),
+          el('p','전체 상한은 레퍼런스와 영상 비용을 합산한 한도입니다. 이 견적은 15분간 유효합니다.','prod-meta'));
+        const budget = el('label', '전체 상한 (크레딧)　');
         const limit = el('input');
         Object.assign(limit, {type:'number', min:String(q.total), value:String(+(q.total+q.reserve).toFixed(6)), required:true, step:'any'});
         budget.append(limit);
         const confirm = el('label', undefined, 'prod-agree');
         const agree = el('input');
+        agree.id='references-consent';
         agree.type = 'checkbox';
-        confirm.append(agree, '에셋·영상 생성, GPT 검수용 이미지와 지시문 전송, 이미지 수정 및 컷별영상 업로드를 이 상한 안에서 승인합니다. 유료 영상 수정은 금지됩니다.');
-        const approve = button('폴더 생성 및 영상 생성 승인', async event => {
-          if (!event.isTrusted || !agree.checked || !limit.reportValidity() || !d.open || !answer.contains(approve)) return;
+        confirm.append(agree, '이미지·음성 레퍼런스 준비와 힉스필드 등록, GPT 검수용 자료 전송 및 필요한 이미지 수정을 승인합니다.');
+        const approve = button('레퍼런스 제작 승인', async event => {
+          if (!event.isTrusted || approve.disabled || !agree.checked || !limit.reportValidity() || !d.open || !answer.contains(approve)) return;
           approve.disabled = check.disabled = agree.disabled = limit.disabled = true;
           for (const [f] of inputs) f.disabled = true;
           try {
-            await post('approve', {ticket:q.ticket, reviewed:true, approved:true, limit:Number(limit.value)});
-            if (d.open) historyPanel();
+            await post('approve', {ticket:q.ticket, reviewed:true, approved:true, phase:'references', limit:Number(limit.value)});
+            if (d.open) void historyPanel();
+            else void findPending(false);
           } catch (err) {
             answer.replaceChildren(el('p', err.message, 'prod-warn'), button('진행 내역', historyPanel));
             check.disabled = false;
             for (const [f] of inputs) f.disabled = false;
           }
         }, 'primary');
+        approve.id='approve-references';
         approve.disabled = true;
-        agree.onchange = () => approve.disabled = !agree.checked;
-        limit.oninput = () => { agree.checked = false; approve.disabled = true; };
-        answer.append(budget, confirm, approve);
+        agree.onchange = () => approve.disabled = !agree.checked || !limit.validity.valid;
+        const available=el('p',undefined,'prod-meta');
+        limit.oninput = () => {
+          agree.checked=false;
+          agree.disabled=!limit.validity.valid;
+          approve.disabled=true;
+          const remaining=limit.valueAsNumber-q.videoCost;
+          available.textContent=limit.validity.valid && Number.isFinite(remaining)
+            ? '영상 예상액을 남겨 두고 레퍼런스 준비에 최대 '+credits(Math.max(0,remaining))+'을 사용할 수 있습니다.'
+            : '전체 상한을 예상 합계 이상으로 입력해 주세요.';
+        };
+        limit.oninput();
+        answer.append(budget, available, confirm, approve);
         approve.scrollIntoView({block:'center'});
       } catch (err) { answer.replaceChildren(el('p', err.message, 'prod-warn')); }
       finally {
@@ -382,9 +519,10 @@
     if (onPC && tab==='prompts' && location.hash==='#estimate' && groups.length && !scope && !query) {
       history.replaceState(null, '', location.pathname + location.search);
       // Only open the episode and duration explicitly selected at launch.
-      fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(info=>{
+      fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(async info=>{
         const b=info.launchBudget;
         if (current!==renderNumber || !b || b.episode!==episode || b.seconds!==limit || dialog?.open) return;
+        if (await findPending(true,true) || current!==renderNumber || dialog?.open) return;
         review(StudioAssets.directions(data, StudioVariants.plans(data,episode,groups,groups,edited)), true);
       }).catch(e=>{if (current===renderNumber) modal('견적 확인').append(el('p',e.message));});
     }
@@ -397,7 +535,8 @@
     const label = el('div');
     const meta = el('p', '', 'prod-meta');
     const actions = el('div', undefined, 'prod-actions');
-    label.append(el('strong', tab === 'previs' ? '1　프리비즈 구도 확인' : '2　프롬프트 수정 및 생성 검토'), meta);
+    label.append(el('strong', tab === 'previs' ? '1　프리비즈 구도 확인' : '2　프롬프트 수정 · 레퍼런스 준비'), meta);
+    if(tab==='prompts')label.append(el('p','이미지·음성 준비를 승인한 뒤 실제 자료를 확인하고 영상 제작을 승인합니다.','prod-meta'));
     bar.append(label, actions);
     panel.prepend(bar);
     const layoutGroups = previousLayout ? StudioVariants.oldGroups : StudioVariants.groups;
@@ -579,19 +718,20 @@
         await intake.importDraft(r.episode, new File([bytes], r.name));
       } catch (err) { message(err.message); }
     } else if (location.hash === '#review' && window.opener) {
-      const receive = e => {
+      const receive = async e => {
         if (e.origin !== pages || e.source !== window.opener || e.data?.kind !== 'review-studio') return;
         window.removeEventListener('message', receive);
         window.opener = null;
         history.replaceState(null, '', location.pathname + location.search);
         const plans = e.data.plans;
         if (!Array.isArray(plans) || !plans.length) return;
+        if (await findPending(true,true)) return;
         for (const p of plans) for (const r of p.refs) delete r.attachment;
         review(plans);
       };
       window.addEventListener('message', receive);
-      window.opener.postMessage('studio-ready-scene-color-v1', pages);
-    }
+      window.opener.postMessage('studio-ready-references-first-v1', pages);
+    } else await findPending(true);
   }
   function finalPlan(data,episode,groups,g) {
     if(!g)return null;

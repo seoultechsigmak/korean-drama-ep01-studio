@@ -35,7 +35,7 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 </style><link rel="stylesheet" href="studio-intake.css?v=20261214wan">
 <link rel="stylesheet" href="studio-library.css">
 <link rel="stylesheet" href="studio-previs.css?v=layout1222">
-<link rel="stylesheet" href="studio-production.css?v=castsync1">
+<link rel="stylesheet" href="studio-production.css?v=referencesfirst1">
 </head><body data-ui-version="2">
 <div id="banner" class="banner" role="status" hidden><span id="banner-text"></span><button id="reload" hidden>새로고침</button></div>
 <header><svg class="waves" viewBox="0 0 540 290" fill="none" aria-hidden="true" id="waves"></svg><div class="brand"><h1 id="project-title">국제교류처 드라마</h1><p id="episode-title">1-1화 · 오늘부터 1일</p><p id="episode-state" hidden></p></div><div class="studio-header-tools">
@@ -44,6 +44,7 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
  <button type="button" id="open-intake" class="primary">대본 넣기</button>
  <button type="button" id="open-library">파일</button>
 </div></header>
+<div id="reference-notice" hidden role="status"></div>
 <div class="layout" id="episode-panel" aria-label="회차 자료"><aside><p class="eyebrow">장면</p><nav id="navigation" aria-label="씬 선택"></nav><p class="side-note" id="side-note">1-1화 · 오늘부터 1일</p></aside><main>
 <div class="view-tabs" role="tablist" aria-label="제작 화면"><button id="tab-script" role="tab" aria-controls="script-panel" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h9l4 4v14H5z"/><path d="M14 3v5h4M8 12h7M8 16h7"/></svg><span>대본</span></button><button id="tab-storyboard" role="tab" aria-controls="storyboard-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="4" width="7" height="6" rx="1"/><rect x="3" y="14" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/></svg><span>콘티</span></button><button id="tab-previs" role="tab" aria-controls="previs-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>프리비즈</span></button><button id="tab-prompts" role="tab" aria-controls="prompts-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v14H9l-4 3zM8 9h8M8 13h6"/></svg><span>프롬프트</span></button></div>
 <div class="section-head"><div class="scope-left"><h2 id="scope-title">전체 대본</h2><span id="count" class="count"></span></div><div class="filters"><input id="search" type="search" placeholder="대사·인물 검색" aria-label="대사·인물 검색"></div></div>
@@ -69,8 +70,8 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 <script src="studio-legacy-groups.js?v=sceneplan2"></script>
 <script src="studio-variants.js?v=sceneplan2"></script>
 <script src="studio-shot-plan.js?v=castsync1"></script>
-<script src="studio-assets.js?v=singleprop2"></script>
-<script src="studio-production.js?v=sceneplan2"></script>
+<script src="studio-assets.js?v=referencesfirst1"></script>
+<script src="studio-production.js?v=referencesfirst1"></script>
 <script src="studio-reference-library.js?v=locations3"></script>
 <script src="studio-cast-catalog.js?v=castprops1"></script>
 <script src="studio-cast.js?v=castsync1"></script>
