@@ -57,7 +57,7 @@
   }
 
   async function historyPanel() {
-    const box = modal('영상 생성 내역');
+    const box = modal('생성 내역');
     const d = dialog;
     const read = async () => {
       if (!d.open) return;
@@ -117,7 +117,7 @@
 
     const single=plans[0].sourceCut, model=plans[0].limit===45?'Happy Wan':'Muse Video 2.0';
     if(!single)for(const p of plans)p.packed=!['front','previous'].includes(new URLSearchParams(location.search).get('layout'));
-    const box = modal(single?'선택한 컷 재생성':'영상 생성 검토');
+    const box = modal(single?'선택한 컷 재생성':'이미지 · 영상 검토');
     const d = dialog, inputs = [], problems = [];
     const answer = el('section', undefined, 'prod-summary');
     answer.setAttribute('aria-live', 'polite');
@@ -205,44 +205,87 @@
         }
         if (!d.open) return;
         answer.replaceChildren(el('strong', [q.workspace, q.project].filter(Boolean).join(' · ')), el('p', q.output, 'prod-meta'));
-        if(q.images?.length){
-          answer.append(el('strong','Seedream 5.5 · 1K'));
-          for(const item of q.images) answer.append(el('p',item.name+' · '+item.layout+' · '+(item.reuse?'재사용':item.cost+' 크레딧')));
-          answer.append(el('strong',model));
+        if(!['images','video'].includes(q.phase))throw Error('Mac 처리 서비스를 업데이트하세요.');
+        const imagesOnly=q.phase==='images', checks=[];
+        if(q.images.length){
+          answer.append(el('h3',imagesOnly?'1. 이미지 생성':'1. 이미지 검수'),
+            el('p','Seedream 5.5 · 1K','prod-meta'));
+          for(const item of q.images){
+            const card=el('section',undefined,'prod-entry');
+            card.append(el('strong',item.name),el('p',item.layout+' · '+(item.reuse?'재사용':item.cost+' 크레딧'),'prod-meta'));
+            if(item.preview){
+              const link=el('a'), img=el('img');
+              link.href=item.preview;link.target='_blank';link.rel='noopener noreferrer';
+              img.alt=item.name;img.referrerPolicy='no-referrer';
+              img.style.cssText='display:block;width:100%;max-height:420px;object-fit:contain;background:#f5f6f7;margin:10px 0';
+              const cb=el('input'), label=el('label',undefined,'prod-agree');
+              cb.type='checkbox';cb.disabled=true;
+              img.onload=()=>{cb.disabled=false};
+              img.onerror=()=>card.append(el('p','이미지를 불러오지 못했습니다. 비용 확인을 다시 눌러 주세요.','prod-warn'));
+              link.append(img);card.append(link);
+              if(!imagesOnly){
+                label.append(cb,'이미지 확인 완료');card.append(label);
+                checks.push({cb,key:item.key});
+              }
+              img.src=item.preview;
+            }
+            answer.append(card);
+          }
         }
+        if(imagesOnly)answer.append(el('p','이미지만 생성하고 멈춥니다. 완료되면 이곳에서 검수하세요.'));
+        else answer.append(el('h3',(checks.length?'2. ':'')+'영상 생성 · '+model));
+        const linesBox=el(imagesOnly?'details':'div');
+        if(imagesOnly)linesBox.append(el('summary','영상 예상 비용 '+q.lines.reduce((n,x)=>n+x.cost,0)+' 크레딧 · 별도 승인'));
+        answer.append(linesBox);
         for (const [i,line] of q.lines.entries()) {
-          answer.append(el('p', (line.newFolder ? '폴더 생성' : '기존 폴더') + ' · ' + line.original + ' · ' + line.cost + ' 크레딧'));
+          linesBox.append(el('p', (line.newFolder ? '폴더 생성' : '기존 폴더') + ' · ' + line.original + ' · ' + line.cost + ' 크레딧'));
           const p = plans.find(p => p.id === line.id.replace('-F-G','-G').replace(/-V[0-9]+$/,'')) || plans[i];
           for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
         }
-        answer.append(el('strong', '예상 합계 ' + q.total + ' 크레딧'), el('p',
-          '참조 자료를 반영한 최종 견적이 상한을 넘으면 해당 영상부터 멈춥니다. 승인은 15분 동안 유효합니다.', 'prod-meta'));
-        const budget = el('label', '허용할 최대 크레딧　');
-        const limit = el('input');
-        Object.assign(limit, {type:'number', min:String(q.total), value:String(q.total), required:true, step:'any'});
+        const kind=imagesOnly?'이미지':'영상';
+        answer.append(el('strong',kind+' 예상 합계 '+q.total+' 크레딧'),
+          el('p','견적 유효 시간 15분 · 상한 초과 시 중단','prod-meta'));
+        const budget=el('label',kind+' 최대 크레딧　'),limit=el('input');
+        Object.assign(limit,{type:'number',min:String(q.total),value:String(q.total),required:true,step:'any'});
         budget.append(limit);
-        const confirm = el('label', undefined, 'prod-agree');
-        const agree = el('input');
-        agree.type = 'checkbox';
-        confirm.append(agree, q.images?.length?'이미지 준비 후 영상까지 생성하며 합계 비용을 확인했습니다.':'영상과 비용을 확인했습니다.');
-        const approve = button(q.images?.length?'이미지·영상 생성 승인':'생성 승인', async event => {
-          if (!event.isTrusted || !agree.checked || !limit.reportValidity() || !d.open || !answer.contains(approve)) return;
-          approve.disabled = check.disabled = agree.disabled = limit.disabled = true;
-          for (const [f] of inputs) f.disabled = true;
-          try {
-            await post('approve', {ticket:q.ticket, reviewed:true, approved:true, limit:Number(limit.value)});
-            if (d.open) historyPanel();
-          } catch (err) {
-            answer.replaceChildren(el('p', err.message, 'prod-warn'), button('진행 내역', historyPanel));
-            check.disabled = false;
-            for (const [f] of inputs) f.disabled = false;
+        const confirm=el('label',undefined,'prod-agree'), agree=el('input');
+        agree.type='checkbox';confirm.append(agree,kind+' 생성 비용을 확인했습니다.');
+        const approve=button(kind+' 생성 승인',async event=>{
+          if(!event.isTrusted||!agree.checked||checks.some(x=>!x.cb.checked)||!limit.reportValidity()||!d.open||!answer.contains(approve))return;
+          approve.disabled=check.disabled=agree.disabled=limit.disabled=true;
+          for(const {cb} of checks)cb.disabled=true;
+          for(const [f] of inputs)f.disabled=true;
+          try{
+            await post('approve',{ticket:q.ticket,phase:q.phase,checkedImages:checks.map(x=>x.key),reviewed:true,approved:true,limit:Number(limit.value)});
+            if(!d.open)return;
+            if(!imagesOnly){historyPanel();return}
+            answer.replaceChildren(el('strong','이미지 생성 중…'));
+            while(d.open){
+              const state=await post('status');
+              if(state.error)throw Error(state.error);
+              if(!state.busy)break;
+              answer.replaceChildren(el('strong','이미지 생성 중'),el('p',state.message));
+              await new Promise(resolve=>setTimeout(resolve,2500));
+            }
+            if(d.open)await prepare();
+          }catch(err){
+            answer.replaceChildren(el('p',err.message,'prod-warn'),button('진행 내역',historyPanel));
+            check.disabled=false;
+            for(const [f] of inputs)f.disabled=false;
           }
-        }, 'primary');
-        approve.disabled = true;
-        agree.onchange = () => approve.disabled = !agree.checked;
-        limit.oninput = () => { agree.checked = false; approve.disabled = true; };
-        answer.append(budget, confirm, approve);
-        answer.scrollIntoView({block:'nearest'});
+        },'primary');
+        function update(){approve.disabled=!agree.checked||checks.some(x=>!x.cb.checked||x.cb.disabled)}
+        agree.onchange=update;
+        for(const {cb} of checks)cb.onchange=update;
+        limit.oninput=()=>{agree.checked=false;update()};
+        update();
+        answer.append(budget,confirm,approve);
+        if(imagesOnly){
+          const locked=button('영상 생성 승인',()=>{});
+          locked.style.margin='6px 0 6px 8px';locked.disabled=true;locked.title='이미지 검수 후 승인할 수 있습니다.';
+          answer.append(locked);
+        }
+        answer.scrollIntoView({block:'start'});
       } catch (err) { answer.replaceChildren(el('p', err.message, 'prod-warn')); }
       finally {
         check.disabled = false;
