@@ -115,6 +115,7 @@
       session = null;
       throw Error('연결이 갱신되었습니다. 진행 내역을 확인하세요.');
     }
+    if(action==='reviewfilm'&&response.ok)return response.blob();
     const result = await response.json();
     if (!response.ok) throw Error(result.error || '요청을 확인하세요.');
     return result;
@@ -298,6 +299,7 @@
         } else if (!state.history.length && !state.referenceReview) box.append(el('p', '아직 제출한 영상이 없습니다.'));
         for (const item of state.history) {
           const row = el('section', undefined, 'prod-entry');
+          if(item.job&&/보류/.test(item.stage||'')&&!item.result)row.append(button('영상 보기',()=>{clearTimeout(polling);watch([item]);}));
           const individualDone = item.individual?.pending?.length === 0 && item.individual?.checking?.length === 0;
           row.append(el('strong', readable(item.id) + ' · ' + item.cost + ' 크레딧'));
           if(item.job) row.title=item.job;
@@ -559,7 +561,7 @@
     const report=el('details',undefined,'previs-audit');
     const blocked=plans.filter(p=>!p.previsAudit?.passed);
     const notes=plans.reduce((n,p)=>n+(p.previsAudit?.notes.length||0),0);
-    const status=blocked.length?'보류 '+blocked.length+'묶음':notes?'구도 확인 '+notes+'건':'자동 검사 통과';
+    const status=blocked.length?'보류 '+blocked.length+'묶음':notes?'구도 확인 '+notes+'건':'프리비즈 구도 검사 통과';
     report.append(el('summary',status+' · 자세히 보기'));
     report.append(el('p','16:9 화면 안의 소품 경로, 손의 중복, 소유자와 동작 시간을 확인했습니다. 손이 가려지는지와 표정·시선은 재생하며 확인하세요.','prod-meta'));
     for(const p of plans){
@@ -673,6 +675,8 @@
   let renderNumber = 0;
   function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, previousLayout, referenceHTML, promptVersion, choosePromptVersion, download}) {
     const current = ++renderNumber;
+    currentPlan={episode,groups,panel:document.getElementById('prompts-panel')};
+    if(liveState)queueMicrotask(()=>{markPlan(liveState);document.getElementById('studio-status').replaceChildren(progress(liveState,true));});
     if(library) library.hidden=!onMac;
     if (!['prompts','previs'].includes(tab)) return;
     if (onPC && tab==='prompts' && location.hash==='#estimate' && groups.length && !scope && !query) {
@@ -712,7 +716,7 @@
     }
     const advanced=el('details');
     advanced.append(el('summary','고급 설정'),layouts);
-    picker.append(el('span',episode+'화 · '+new Set(included.map(g=>g.scene_id)).size+'개 씬 · 영상 '+included.length+'개 예정 · 영상당 최대 30초','prod-meta'),advanced);
+    picker.append(el('span',episode+'화 · '+new Set(included.map(g=>g.scene_id)).size+'개 씬 · 영상 '+included.length+'개 · 최대 30초씩','prod-meta'),advanced);
     panel.prepend(picker);
     if (tab === 'previs') {
       meta.textContent = query ? '검색을 지우고 전체 구도를 확인하세요.' : '아래에서 인물 위치와 동선을 확인하세요. 다음 화면에서 프롬프트를 수정할 수 있어요.';
@@ -824,7 +828,15 @@
     });
     function update() {
       const count=selected().length,available=rows.filter(r=>!r.pick.disabled).length;
-      const ready=available===rows.length&&!!available;
+      const locked=liveState?heldFor(liveState,episode).filter(i=>rows.some(r=>r.g.scene_id===i.id.split('-30s-')[0])):[];
+      const ready=available===rows.filter(r=>!locked.some(i=>i.id.split('-30s-')[0]===r.g.scene_id)).length&&!!available;
+      if(locked.length&&!available&&rows.every(r=>locked.some(i=>i.id.split('-30s-')[0]===r.g.scene_id))){
+        for(const b of [go,back,toggle,choose])b.hidden=true;
+        for(const row of rows)row.pick.closest('label').style.display='none';
+        label.firstChild.textContent='다음 영상 제작 대기';
+        meta.textContent='이미 만든 영상은 다시 생성하지 않습니다. 화면 위에서 영상을 확인하세요.';
+        return;
+      }
       back.hidden=ready||partial;
       choose.hidden=!available||rows.length===1;
       choose.textContent=partial?'선택 모드 닫기':'일부 영상만 선택';
@@ -921,17 +933,114 @@
         }
       } catch {}
     }
+    currentPlan.sync=blocked=>{
+      for(const row of rows)row.pick.disabled=blocked.has(row.g.scene_id)||!reviewed.has(row.g);
+      update();
+    };
     actions.append(back,choose,toggle,go);
     if (onPC && onMac) actions.append(button('Mac 생성 설정', configureMac));
     update();
   }
 
   const readable=id=>String(id||'').replace(/^E(.+)-S0?(\d+)-30s-G0?(\d+)$/, '$1화 · S#$2 · 영상 $3');
+  let currentPlan,liveState;
+  const heldFor=(state,ep)=>state.history.filter(i=>i.id.startsWith('E'+ep+'-S')&&i.id.includes('-30s-')&&/보류/.test(i.stage)&&!i.result&&i.job).sort((a,b)=>a.id.localeCompare(b.id));
+  const decisionName={keep:'사용 후보 저장됨',fix:'수정 필요',later:'나중에 확인'};
+  function watch(list,start){
+    const box=modal('생성된 영상 확인'),d=dialog;
+    d.style.width='min(1100px,96vw)';
+    const nav=el('div',undefined,'prod-actions'),view=el('section');
+    const report=button('검토표 저장',()=>{
+      const lines=list.map(x=>[readable(x.id),decisionName[x.choice?.mode]||'미확인',x.choice?x.choice.at.toFixed(2)+'초':'',x.choice?.note||'',x.choice?.file||''].join(' | '));
+      const a=el('a');
+      a.href=URL.createObjectURL(new Blob(['\uFEFF영상 | 처리 상태 | 재생 위치 | 메모 | 저장 파일\n'+lines.join('\n')],{type:'text/plain;charset=utf-8'}));
+      a.download=list[0].id.split('-S')[0]+'_영상검토표.txt';
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+    });
+    d.querySelector('.dialog-head').insertBefore(report,d.querySelector('.dialog-head button'));
+    box.append(nav,view);
+    let url,version=0,dirty=false;
+    function release(){if(url)URL.revokeObjectURL(url);url=null;}
+    d.addEventListener('close',()=>{version++;release();});
+    async function open(item){
+      if(dirty&&!confirm('저장하지 않은 메모를 닫을까요?'))return;
+      dirty=false;
+      const v=++version;
+      release();
+      nav.replaceChildren(...list.map(x=>button(readable(x.id).split(' · ').slice(1).join(' · ')+(x.choice?' · '+decisionName[x.choice.mode]:''),()=>open(x),item===x?'primary':'')));
+      const video=el('video'),hint=el('p','원본을 불러오는 중…','prod-meta'),opts=el('div',undefined,'prod-actions');
+      video.controls=true;
+      video.playsInline=true;
+      video.style.cssText='width:100%;max-height:43vh;background:#101619;border-radius:10px';
+      const note=el('input');
+      note.placeholder='수정할 내용 또는 메모 (선택)';
+      note.maxLength=1000;
+      note.style.cssText='width:100%;padding:10px;margin:10px 0;border:1px solid #ccd6dc;border-radius:7px';
+      note.value=item.choice?.note||'';
+      note.oninput=()=>dirty=true;
+      const reason=el('details');
+      reason.append(el('summary','자동 검수 기록 보기'),el('p',item.note));
+      const seek=el('div',undefined,'prod-actions');
+      function jump(t){video.currentTime=Math.max(0,t-.45);video.play().catch(()=>{});}
+      const cues=item.cues||[];
+      if(cues.length)for(const [time,name] of cues)seek.append(button(time+'초 · '+name,()=>jump(time)));
+      else for(const time of [...new Set(Array.from((item.note||'').matchAll(/(\d+\.\d+)(?=초|~|–)/g),m=>Math.floor(Number(m[1]))))].slice(0,5))seek.append(button(time+'초 보기',()=>jump(time)));
+      if(item.choice)seek.prepend(button('저장한 위치 보기',()=>jump(item.choice.at)));
+      const msg=el('p',item.choice?decisionName[item.choice.mode]+' · '+item.choice.at.toFixed(1)+'초 '+item.choice.file:'','prod-meta');
+      const key={id:item.id,job:item.job};
+      view.replaceChildren(el('h3',readable(item.id)),video,hint,seek,reason,note,opts,msg,el('p','사용 후보는 이 PC에 원본을 복사합니다. 수정 표시는 현재 재생 위치와 메모를 저장합니다. 어느 쪽도 영상 생성이나 납품을 시작하지 않습니다.','prod-meta'));
+      try{
+        const blob=await post('reviewfilm',key);
+        if(v!==version)return;
+        video.src=url=URL.createObjectURL(blob);
+        hint.textContent='아래 시각을 누르면 해당 부분부터 재생합니다.';
+        video.onerror=()=>hint.textContent='재생할 수 없습니다. 원본을 내려받아 확인하세요.';
+        const link=el('a','원본 다운로드');
+        link.download=item.id+'.mp4';link.href=url;
+        async function save(mode){
+          video.pause();
+          nav.inert=opts.inert=true;
+          try{
+            item.choice=await post('decision',{...key,mode,at:video.currentTime,note:note.value});
+            dirty=false;
+            const next=list.find(x=>!x.choice);
+            const saved=decisionName[mode]+' · '+item.choice.at.toFixed(1)+'초 '+item.choice.file;
+            msg.replaceChildren(el('strong',saved));
+            if(next)msg.append(button('다음 영상 확인 →',()=>open(next)));
+            nav.children[list.indexOf(item)].textContent=readable(item.id).split(' · ').slice(1).join(' · ')+' · '+decisionName[mode];
+            void refreshProgress();
+          }catch(e){msg.textContent=e.message;}
+          finally{nav.inert=opts.inert=false;}
+        }
+        opts.append(button('사용 후보로 저장',()=>save('keep'),'primary'),button('이 부분 수정 표시',()=>save('fix')),button('나중에 확인',()=>save('later')),link);
+      }catch(e){hint.textContent='원본을 열 수 없습니다. '+e.message;opts.append(button('다시 시도',()=>open(item)));}
+    }
+    open(start||list.find(x=>!x.choice)||list.find(x=>x.choice.mode==='later')||list[0]);
+  }
+  function markPlan(state){
+    if(!currentPlan)return;
+    const {groups,episode,panel}=currentPlan;
+    const list=heldFor(state,episode);
+    const blocked=new Set(list.map(x=>x.id.split('-30s-')[0]));
+    for(const card of panel.querySelectorAll('.prompt-card')){
+      const g=groups.find(g=>g.id===card.dataset.prompt);
+      if(!g)continue;
+      const seq=groups.filter(x=>x.scene_id===g.scene_id).indexOf(g)+1;
+      const found=list.find(x=>x.id===g.scene_id+'-30s-G'+String(seq).padStart(2,'0'));
+      card.querySelector('.review-tag')?.remove();
+      if(blocked.has(g.scene_id)){
+        const tag=found?button((decisionName[found.choice?.mode]||'검토 필요')+' · 영상 보기',()=>watch(list,found)):el('span','앞 영상 검수 후 제작','prod-meta');
+        tag.classList.add('review-tag');
+        card.querySelector('.prompt-actions')?.prepend(tag);
+      }
+    }
+    currentPlan.sync?.(blocked);
+  }
   function progress(state,main=false){
     const box=el('div',undefined,'production-bar');
     const label=el('div'),actions=el('div',undefined,'prod-actions');
     const ep=document.getElementById('episode-select').value;
-    const held=state.history.filter(i=>i.id.startsWith('E'+ep+'-S')&&i.id.includes('-30s-')&&/보류/.test(i.stage)&&!i.result);
+    const held=heldFor(state,ep);
     const mode=state.control;
     let title='진행 중인 작업 없음',note='';
     if(state.busy){
@@ -948,11 +1057,19 @@
       }
     }else if(state.cancelled){title='남은 작업 취소 완료';note='이미 제출한 작업은 유지됩니다.';}
     else if(state.referenceReview){title='레퍼런스 준비 완료';note='자료를 확인한 뒤 영상 제작을 승인하세요.';}
-    else if(held.length){title=ep+'화 · 영상 '+held.length+'개 검수 보류';note='현재 생성 중인 영상이 없습니다. 보류된 영상은 다음 영상에 자동으로 사용되지 않습니다.';}
+    else if(held.length){
+      const pending=held.filter(x=>!x.choice||x.choice.mode==='later').length;
+      const planned=currentPlan?.episode===ep?currentPlan.groups.length:0;
+      const made=state.history.filter(i=>i.id.startsWith('E'+ep+'-S')&&i.id.includes('-30s-')&&i.job).length;
+      title=ep+'화 · '+(planned>=made?planned+'개 중 ':'')+made+'개 생성됨 · '+(pending?pending+'개 확인 필요':'검토 기록 저장됨');
+      note='다음 영상 제작이 멈췄습니다. '+(pending?'문제 구간을 보고 사용할 영상과 수정할 영상을 구분하세요.':'검수 결과는 자동으로 바뀌지 않습니다.')+' 추가 비용은 없습니다.';
+      box.style.cssText='background:#fff9eb;border-color:#e6cd92';
+    }
     else if(state.error){title='작업 중단 · 원인 확인 필요';note=state.error.slice(0,100);}
     else if(state.completed?.length){title='작업 완료';}
     label.append(el('strong',title));
     if(note)label.append(el('p',note,'prod-meta'));
+    if(held.length)actions.append(button('영상 확인하기',()=>watch(held),'primary'));
     if(main)actions.append(button(state.referenceReview?'자료 확인':'진행 내역',historyPanel));
     box.append(label,actions);
     return box;
@@ -964,6 +1081,8 @@
     try{
       const state=await post('status');
       if(id!==seq)return;
+      liveState=state;
+      markPlan(state);
       host.replaceChildren(progress(state,true));
       refreshTimer=setTimeout(refreshProgress,state.busy?3000:12000);
     }catch{
