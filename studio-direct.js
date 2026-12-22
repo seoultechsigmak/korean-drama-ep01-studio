@@ -63,6 +63,7 @@
       if (!d.open) return;
       try {
         const state = await post('status');
+        state.history=state.history.filter(item=>!/-45s-/i.test(item.id));
         if (!d.open) return;
         box.replaceChildren(el('p', state.output, 'prod-meta'));
         if (state.message) box.append(el('strong', [state.current, state.message].filter(Boolean).join(' · ')));
@@ -116,7 +117,8 @@
 
   function review(plans) {
 
-    const single=plans[0].sourceCut, model=plans[0].limit===45?'Happy Wan':'Muse Video 2.0';
+    if(!plans.length||plans.some(p=>p.limit!==30))return modal('현재 30초 버전만 제작할 수 있습니다.');
+    const single=plans[0].sourceCut, model='Muse Video 2.0';
     if(!single)for(const p of plans)p.packed=!['front','previous'].includes(new URLSearchParams(location.search).get('layout'));
     const box = modal(single?'선택한 컷 재생성':'이미지 · 영상 검토');
     const d = dialog, inputs = [], problems = [];
@@ -143,7 +145,7 @@
     for (const p of plans) {
       const row = el('section', undefined, 'prod-entry');
       row.append(el('strong', p.episode + '화 › S#' + p.scene + '　묶음 ' + p.sequence),
-        el('p', p.duration + '초 → ' + Math.max(p.limit===45?2:4,Math.ceil(p.duration)) + '초 생성 · ' + p.shots.length + '샷'));
+        el('p', p.duration + '초 → ' + Math.max(4,Math.ceil(p.duration)) + '초 생성 · ' + p.shots.length + '샷'));
       const more = el('details');
       more.append(el('summary', '최종 프롬프트와 분할 시간'),
         el('pre', p.shots.map(s => 'SH' + String(s.num).padStart(2,'0') + '　' + s.start + '–' + s.end + '초').join('\n') + '\n\n' + p.prompt));
@@ -326,7 +328,7 @@
     const box=modal('컷 보관함');
     box.append(el('p','영상 확인 중…'));
     try{
-      const rows=await post('gallery');
+      const rows=(await post('gallery')).filter(x=>!x.base.includes('-45s-'));
       box.replaceChildren();
       if(!rows.length){box.append(el('p','저장된 컷이 없습니다. 영상이 완성되면 여기에 표시됩니다.'));return}
       const filters=el('div',undefined,'prod-actions'),grid=el('div',undefined,'cut-grid');
@@ -351,7 +353,7 @@
         for(const x of list){
           if(key(x)!==last){
             last=key(x);
-            grid.append(el('h3',x.episode+'화 · 씬 '+x.scene+' · '+(x.base.includes('-45s-')?'45초':'30초')+(x.base.includes('-F-G')?' · 최대 길이':' · 기존 분할')+' · 묶음 '+x.group+' · 컷 '+x.cut));
+            grid.append(el('h3',x.episode+'화 · 씬 '+x.scene+' · '+'30초'+(x.base.includes('-F-G')?' · 최대 길이':' · 기존 분할')+' · 묶음 '+x.group+' · 컷 '+x.cut));
           }
           const card=el('article'),v=el('video'),actions=el('div',undefined,'prod-actions');
           v.controls=true;v.preload='metadata';v.playsInline=true;v.src=mediaURL(x.clip);
