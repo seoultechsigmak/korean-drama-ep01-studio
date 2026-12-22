@@ -155,8 +155,7 @@
         if(r.previsSheet){row.append(StudioStaging.preview(r));continue;}
         if (!r.attachment && !r.url && !(r.previous && all.has(p.previousId))) {
           if(r.role==='image'||r.role==='start_image'){
-            const layout={character:'인물 · 16:9 · 3패널',location:'장소 · 16:9 · 4패널',prop:'소품 · 1:1 · 1패널'};
-            label.append(el('small','자동 준비 · Seedream 5.5 · 1K · '+(layout[r.category]||layout.prop)));
+            label.append(el('small','비용 확인 시 힉스필드 원본 조회'));
             row.append(label);
             continue;
           }
@@ -186,7 +185,7 @@
       for (const [f] of inputs) if (!f.reportValidity()) return;
       check.disabled = true;
       for (const [f] of inputs) f.disabled = true;
-      answer.replaceChildren(el('p', '저장 위치·자료·폴더·비용을 확인하고 있습니다…'));
+      answer.replaceChildren(el('p', '힉스필드 원본과 생성 비용을 확인하고 있습니다…'));
       try {
         const cache = new Map();
         for (const [file, r] of inputs) {
@@ -206,13 +205,26 @@
         if (!d.open) return;
         answer.replaceChildren(el('strong', [q.workspace, q.project].filter(Boolean).join(' · ')), el('p', q.output, 'prod-meta'));
         if(!['images','video'].includes(q.phase))throw Error('Mac 처리 서비스를 업데이트하세요.');
-        const imagesOnly=q.phase==='images', checks=[];
+        const imagesOnly=q.phase==='images', checks=[], choices=[];
+        if(q.reused?.length){
+          const list=el('details');
+          list.append(el('summary','힉스필드 원본 재사용 · '+q.reused.length+'개 · 생성 비용 0'));
+          list.open=q.reused.length<=8;
+          for(const x of q.reused)list.append(el('p',x.name,'prod-meta'));
+          answer.append(list);
+        }
         if(q.images.length){
-          answer.append(el('h3',imagesOnly?'1. 이미지 생성':'1. 이미지 검수'),
+          answer.append(el('h3',imagesOnly?'1. 없는 이미지만 선택':'1. 이미지 검수'),
             el('p','Seedream 5.5 · 1K','prod-meta'));
           for(const item of q.images){
             const card=el('section',undefined,'prod-entry');
             card.append(el('strong',item.name),el('p',item.layout+' · '+(item.reuse?'재사용':item.cost+' 크레딧'),'prod-meta'));
+            if(!item.reuse){
+              const cb=el('input'),label=el('label',undefined,'prod-agree');
+              cb.type='checkbox';
+              label.append(cb,'이 이미지 생성');card.append(label);
+              choices.push({cb,key:item.key,cost:item.cost});
+            }
             if(item.preview){
               const link=el('a'), img=el('img');
               link.href=item.preview;link.target='_blank';link.rel='noopener noreferrer';
@@ -232,7 +244,7 @@
             answer.append(card);
           }
         }
-        if(imagesOnly)answer.append(el('p','이미지만 생성하고 멈춥니다. 완료되면 이곳에서 검수하세요.'));
+        if(imagesOnly)answer.append(el('p','선택한 이미지만 생성합니다. 나머지도 준비되면 검수 후 영상을 승인하세요.'));
         else answer.append(el('h3',(checks.length?'2. ':'')+'영상 생성 · '+model));
         const linesBox=el(imagesOnly?'details':'div');
         if(imagesOnly)linesBox.append(el('summary','영상 예상 비용 '+q.lines.reduce((n,x)=>n+x.cost,0)+' 크레딧 · 별도 승인'));
@@ -243,7 +255,8 @@
           for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
         }
         const kind=imagesOnly?'이미지':'영상';
-        answer.append(el('strong',kind+' 예상 합계 '+q.total+' 크레딧'),
+        const sum=el('strong',kind+' 예상 합계 '+q.total+' 크레딧');
+        answer.append(sum,
           el('p','견적 유효 시간 15분 · 상한 초과 시 중단','prod-meta'));
         const budget=el('label',kind+' 최대 크레딧　'),limit=el('input');
         Object.assign(limit,{type:'number',min:String(q.total),value:String(q.total),required:true,step:'any'});
@@ -253,10 +266,10 @@
         const approve=button(kind+' 생성 승인',async event=>{
           if(!event.isTrusted||!agree.checked||checks.some(x=>!x.cb.checked)||!limit.reportValidity()||!d.open||!answer.contains(approve))return;
           approve.disabled=check.disabled=agree.disabled=limit.disabled=true;
-          for(const {cb} of checks)cb.disabled=true;
+          for(const {cb} of [...checks,...choices])cb.disabled=true;
           for(const [f] of inputs)f.disabled=true;
           try{
-            await post('approve',{ticket:q.ticket,phase:q.phase,checkedImages:checks.map(x=>x.key),reviewed:true,approved:true,limit:Number(limit.value)});
+            await post('approve',{ticket:q.ticket,phase:q.phase,createKeys:choices.filter(x=>x.cb.checked).map(x=>x.key),checkedImages:checks.map(x=>x.key),reviewed:true,approved:true,limit:Number(limit.value)});
             if(!d.open)return;
             if(!imagesOnly){historyPanel();return}
             answer.replaceChildren(el('strong','이미지 생성 중…'));
@@ -274,7 +287,15 @@
             for(const [f] of inputs)f.disabled=false;
           }
         },'primary');
-        function update(){approve.disabled=!agree.checked||checks.some(x=>!x.cb.checked||x.cb.disabled)}
+        function update(){approve.disabled=!agree.checked||checks.some(x=>!x.cb.checked||x.cb.disabled)||(imagesOnly&&!choices.some(x=>x.cb.checked))}
+        function selectImages(){
+          const selected=choices.filter(x=>x.cb.checked);
+          const value=Number(selected.reduce((n,x)=>n+x.cost,0).toFixed(6));
+          sum.textContent='선택 '+selected.length+'개 · 이미지 예상 합계 '+value+' 크레딧';
+          limit.min=limit.value=String(value);agree.checked=false;update();
+        }
+        for(const {cb} of choices)cb.onchange=selectImages;
+        if(imagesOnly)selectImages();
         agree.onchange=update;
         for(const {cb} of checks)cb.onchange=update;
         limit.oninput=()=>{agree.checked=false;update()};
