@@ -106,6 +106,7 @@
       note.textContent = '힉스필드 연결을 확인 중입니다. Mac의 선택 창에서 프로젝트와 저장 폴더를 지정하세요.';
       try {
         const r = await post('configure');
+        photos.clear();
         note.textContent = [r.workspace, r.project, r.output].join(' · ');
       } catch (err) { note.textContent = err.message; }
       finally { select.disabled = false; }
@@ -280,6 +281,7 @@
               answer.replaceChildren(el('strong','이미지 생성 중'),el('p',state.message));
               await new Promise(resolve=>setTimeout(resolve,2500));
             }
+            photos.clear();
             if(d.open)await prepare();
           }catch(err){
             answer.replaceChildren(el('p',err.message,'prod-warn'),button('진행 내역',historyPanel));
@@ -373,5 +375,65 @@
     url.searchParams.delete('take');url.searchParams.delete('cut');history.replaceState(null,'',url);
     window.addEventListener('DOMContentLoaded',()=>retake(id,cut),{once:true});
   }
-  globalThis.StudioDirect={review};
+  const photos=new Map();
+  function photo(r,scene,g){
+    if(!onMac)return '';
+    const category=r.locationPhoto?'location':r.category;
+    if(!['location','character','prop'].includes(category))return '';
+    const sceneTitle=category==='location'?(g.scene_title||scene?.title||''):'';
+    const place=r.locationPhoto||sceneTitle.replace(/^S#\d+[. ·]+/i,'').replace(/\s*\/\s*(낮|밤|오전|오후|저녁|아침|해질녘|새벽|D|N)\s*$/i,'').trim();
+    const label=category==='location'?'장소 사진 · '+(place||r.label):r.label;
+    return JSON.stringify({category,label,sceneTitle,castKey:r.castKey,character:r.character,
+      filename:r.filename,locationPhoto:r.locationPhoto,lookupTitle:category==='location'?place:''});
+  }
+  function displayPhoto(slot,result){
+    if(!slot.isConnected)return;
+    const retry=msg=>{
+      const b=button('다시 조회',()=>{photos.delete(slot.dataset.photo);loadPhotos(slot.closest('details'),true)});
+      slot.replaceChildren(el('span',msg),b);
+    };
+    slot.style.cssText='min-height:90px;height:auto;flex-wrap:wrap;gap:6px;color:#51606c';
+    if(!result?.url){retry(result?.error||'연결 확인 필요');return}
+    const img=el('img'),link=el('a',undefined,'ref-image');
+    link.style.cssText='width:100%;height:120px;cursor:zoom-in';
+    link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';
+    img.alt=JSON.parse(slot.dataset.photo).label;img.referrerPolicy='no-referrer';
+    img.onerror=()=>retry('사진을 불러오지 못했습니다');
+    link.append(img);slot.replaceChildren(link);img.src=result.url;
+  }
+  async function loadPhotos(details,refresh=false){
+    if(!details?.open)return;
+    const slots=[...details.querySelectorAll('[data-photo]')];
+    if(!slots.length)return;
+    const keys=[...new Set(slots.map(s=>s.dataset.photo))];
+    const needed=keys.filter(k=>!(photos.get(k)?.expiry>Date.now()));
+    if(needed.length){
+      const request=post('photos',{items:needed.map(k=>JSON.parse(k)),refresh});
+      needed.forEach((key,i)=>{
+        const value=request.then(rows=>rows[i]).catch(()=>{photos.delete(key);return {error:'Mac 연결 확인'}});
+        photos.set(key,{expiry:Date.now()+240000,value});
+      });
+    }
+    for(const slot of slots){
+      const key=slot.dataset.photo, entry=photos.get(key);
+      slot.textContent='사진 불러오는 중…';
+      entry.value.then(result=>{if(!photos.has(key)||photos.get(key)===entry)displayPhoto(slot,result)});
+    }
+  }
+  document.addEventListener('toggle',e=>{
+    if(e.target.matches('details[open]'))loadPhotos(e.target);
+  },true);
+  document.addEventListener('click',e=>{
+    const link=e.target.closest('.reference-grid .ref-image');
+    if(!link||e.metaKey||e.ctrlKey)return;
+    e.preventDefault();
+    const img=link.querySelector('img').cloneNode();
+    img.loading='eager';img.style.cssText='width:100%;max-height:72vh;object-fit:contain';
+    const box=modal(img.alt||'참조 사진');
+    dialog.style.width='min(1180px,96vw)';
+    const original=el('a','원본 열기 ↗');
+    original.href=link.href;original.target='_blank';original.rel='noopener noreferrer';
+    box.append(img,original);
+  });
+  globalThis.StudioDirect={review,photo,loadPhotos};
 })();

@@ -797,7 +797,11 @@
         const area = card.querySelector('textarea.prompt-text');
         if (area.value !== active.text) area.value = active.text;
         const refs = card.querySelector('.reference-grid');
-        if (refs && referenceHTML) refs.outerHTML = referenceHTML(active);
+        if (refs && referenceHTML) {
+          const details=refs.closest('details');
+          refs.outerHTML=referenceHTML(active);
+          globalThis.StudioDirect?.loadPhotos(details);
+        }
       }
     }
     const selected = () => rows.filter(r => r.pick.checked).map(r => r.g);
