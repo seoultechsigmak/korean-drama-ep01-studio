@@ -116,6 +116,7 @@
   function review(plans) {
 
     const single=plans[0].sourceCut, model=plans[0].limit===45?'Happy Wan':'Muse Video 2.0';
+    if(!single)for(const p of plans)p.packed=!['front','previous'].includes(new URLSearchParams(location.search).get('layout'));
     const box = modal(single?'선택한 컷 재생성':'영상 생성 검토');
     const d = dialog, inputs = [], problems = [];
     const answer = el('section', undefined, 'prod-summary');
@@ -211,7 +212,7 @@
         }
         for (const [i,line] of q.lines.entries()) {
           answer.append(el('p', (line.newFolder ? '폴더 생성' : '기존 폴더') + ' · ' + line.original + ' · ' + line.cost + ' 크레딧'));
-          const p = plans.find(p => p.id === line.id.replace(/-V[0-9]+$/,'')) || plans[i];
+          const p = plans.find(p => p.id === line.id.replace('-F-G','-G').replace(/-V[0-9]+$/,'')) || plans[i];
           for (const warning of line.warnings) if (!p.warnings.includes(warning)) answer.append(el('p', warning, 'prod-warn'));
         }
         answer.append(el('strong', '예상 합계 ' + q.total + ' 크레딧'), el('p',
@@ -284,7 +285,7 @@
         for(const x of list){
           if(key(x)!==last){
             last=key(x);
-            grid.append(el('h3',x.episode+'화 · 씬 '+x.scene+' · '+(x.base.includes('-45s-')?'45초':'30초')+' · 묶음 '+x.group+' · 컷 '+x.cut));
+            grid.append(el('h3',x.episode+'화 · 씬 '+x.scene+' · '+(x.base.includes('-45s-')?'45초':'30초')+(x.base.includes('-F-G')?' · 최대 길이':' · 기존 분할')+' · 묶음 '+x.group+' · 컷 '+x.cut));
           }
           const card=el('article'),v=el('video'),actions=el('div',undefined,'prod-actions');
           v.controls=true;v.preload='metadata';v.playsInline=true;v.src=mediaURL(x.clip);

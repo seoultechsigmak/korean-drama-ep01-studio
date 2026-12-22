@@ -130,7 +130,7 @@
   const individualPolicy = '묶음이 보류돼도 개별 검수를 통과한 샷은 즉시 컷별영상에 올립니다. 보류한 묶음은 다음 영상의 참조로 쓰지 않습니다.';
 
   const layoutKey = () => ['front','previous'].find(k=>new URLSearchParams(location.search).get('layout')===k) || '';
-  const layoutsByKey = {'':'난이도별 분할',front:'앞 묶음 우선',previous:'기존 작업용'};
+  const layoutsByKey = {'':'최대 길이 우선',front:'앞 묶음 우선',previous:'기존 작업용'};
   function motionLabel(m) {
     if (!m) return '';
     const title = {dialogue:'대사',reaction:'표정·반응',movement:'이동',handoff:'소품 전달·배치',complex:'정밀 동작·접촉'}[m.level];
@@ -711,7 +711,7 @@
     }
     const advanced=el('details');
     advanced.append(el('summary','분할 및 프롬프트 설정'),layouts);
-    picker.append(options,el('span',StudioAssets.title(limit)+' · 720p','prod-meta'),advanced);
+    picker.append(options,el('span',StudioAssets.title(limit)+' · 최대 '+limit+'초','prod-meta'),advanced);
     panel.prepend(picker);
     if (tab === 'previs') {
       const n = new Set(included.map(g => g.scene_id)).size;

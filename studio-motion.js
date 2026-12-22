@@ -3,8 +3,7 @@
 (function (root) {
   'use strict';
   const levels = ['reaction','dialogue','movement','handoff','complex'];
-  const seconds = [45,45,30,20,15];
-  const target = (rank, limit) => Math.min(limit, seconds[rank]);
+
 
   const complex = [
     /젓가락.{0,22}(?:입|먹|떡)|(?:어깨|팔꿈치)에.{0,8}(?:손|팔)|(?:양손|왼손|오른손).{0,10}(?:바꿔|옮겨|갈아)|(?:책|교재|표지|케이스|가방).{0,14}(?:펴|펼|열|닫|수납|넣|꺼내)/,
@@ -73,59 +72,34 @@
 
   function describe(items, limit, duration, adaptive) {
     const rank = items.reduce((n,item)=>Math.max(n,levels.indexOf(item.level)),0);
-    const cap = target(rank,limit);
+    const cap = limit;
     return {level:levels[rank], target:cap, exception:Boolean(adaptive && duration>cap)};
   }
 
-  // A unit is an original timed interval, not a line of prompt text. Cost
-  // comparison is lexicographic: never sever speech or a held frame merely
-  // to fit more material. A single uncuttable take can exceed its preferred
-  // length, but never the model's limit including lead-in and final hold.
+  // Fill the earliest group first, provided the remainder is also feasible.
+  // Times are integer milliseconds. Never split a protected action or a word.
   function partition(items, limit, lead = 0, hold = 1000, episodeVoices) {
-    const n = items.length, best = Array(n+1);
-    const priorities = ['words','held','count','turns','breaks','short','mixed','front'];
-    best[n]={words:0,held:0,count:0,turns:0,breaks:0,short:0,mixed:0};
+    const n=items.length, best=Array(n+1);
     const maxVoices=limit===30?5:10;
-    const rank=items.map(s=>levels.indexOf(s.level));
-    const joins = Array(n+1).fill(0);
-    // A drop, retrieval and reveal (or a pass and receipt) may straddle
-    // reverse angles. Keep short action runs together including a reaction.
-    for(let i=0;i<n;i++){
-      if(rank[i]<2)continue;
-      for(let j=i+1;j<n&&j<=i+3;j++){
-        if(rank[j]<2)continue;
-        if(rank[j]===rank[i])for(let k=i+1;k<=j;k++)joins[k]=1;
-        break;
-      }
-    }
+    best[n]={count:0,words:0,extra:0};
     for(let i=n-1;i>=0;--i){
       if(items[i].locked)continue;
-      const voices=new Map(), kinds=new Set();
-      let duration=hold+(i===0?lead:0), hardest=0, indivisible=true;
+      let duration=hold+(i===0?lead:0);
+      const voices=new Map();
       for(let j=i;j<n;++j){
-        const item=items[j], end=j+1, next=items[end], tail=best[end];
+        const item=items[j],end=j+1,tail=best[end];
         duration+=item.ms;
         if(duration>limit*1000)break;
-        hardest=Math.max(hardest,rank[j]);
-        if(rank[j]>=2)kinds.add(rank[j]);
-        // A held camera can bridge a settled action with the same framing.
-        // Never cut inside a protected gesture or an unfinished word.
-        if(j>i && !item.locked && !item.word && (!item.held || item.settled))indivisible=false;
-        if(duration>target(hardest,limit)*1000 && !indivisible)break;
-        for(const name of item.voices || [])voices.set(name,(voices.get(name)||0)+1);
-        if(!tail || duration<2000)continue;
-        if(voices.size>maxVoices && j>i &&
-          [...voices].filter(([name,count])=>root.StudioVariants?.regularVoice(name) ||
-            !episodeVoices || episodeVoices.get(name)>count).length>maxVoices)continue;
-        const candidate={
-          end, words:tail.words+Number(Boolean(next?.word)), held:tail.held+Number(Boolean(next?.held)),
-          count:tail.count+1, turns:tail.turns+Number(Boolean(next?.turn)),
-          breaks:tail.breaks+joins[end], short:tail.short+Math.max(0,5000-(duration-hold)),
-          mixed:tail.mixed+Math.max(0,kinds.size-1), front:-duration
-        };
+        for(const name of item.voices||[])voices.set(name,(voices.get(name)||0)+1);
+        if(!tail||duration<2000)continue;
+        if(voices.size>maxVoices && [...voices].filter(([name,count])=>
+          root.StudioVariants?.regularVoice(name)||!episodeVoices||episodeVoices.get(name)>count
+        ).length>maxVoices)continue;
+        const candidate={end,words:tail.words+Number(Boolean(items[end]?.word)),
+          count:tail.count+1,extra:tail.extra+Math.max(0,(limit===30?4000:2000)-duration),duration};
         const current=best[i];
-        const key=current&&priorities.find(k=>candidate[k]!==current[k]);
-        if(!current || (key&&candidate[key]<current[key]))best[i]=candidate;
+        const key=current&&['words','count','extra','duration'].find(k=>candidate[k]!==current[k]);
+        if(!current || (key==='duration'?duration>current.duration:key&&candidate[key]<current[key]))best[i]=candidate;
       }
     }
     return best;
