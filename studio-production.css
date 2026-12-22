@@ -121,3 +121,22 @@
  .reference-viewer .dialog-head{font-size:13px;padding:10px}
  .reference-viewer button{padding:6px 8px}
 }
+
+
+header .waves,#episode-state,#side-note,#view-note,#jump-candidates,#candidate-section{display:none!important}
+header{overflow:visible!important;z-index:20;padding:16px 28px;min-height:90px}
+:root{--header:100px}
+.studio-header-tools .cuts-link,.extras summary{padding:9px 14px;border-radius:9px;cursor:pointer;white-space:nowrap;font-weight:650}
+.cuts-link{color:white;background:#203d7c;text-decoration:none}
+.extras{position:relative}.extras>div{position:absolute;right:0;top:100%;background:white;box-shadow:0 8px 30px #192f5224;padding:8px;border-radius:10px;min-width:144px;display:grid;gap:5px}
+.extras button{width:100%}.prompt-card details>summary{cursor:pointer}
+@media(max-width:760px){:root{--header:auto}header{height:auto;padding:12px;flex-wrap:wrap}.studio-header-tools{display:flex!important;flex-wrap:wrap!important;gap:6px!important;width:100%}.studio-header-tools select{min-width:0;width:100%;max-width:100%}.studio-header-tools label{display:none}.extras>div{left:0;right:auto}.production-bar,.prompt-head{flex-wrap:wrap}.layout main{min-width:0}}
+
+.variant-picker details{flex:1 1 180px}
+.variant-picker summary{cursor:pointer;font-weight:600;padding:8px 0}
+.variant-picker details[open]{flex-basis:100%}
+.prompt-actions details{position:relative}
+.prompt-actions summary{cursor:pointer;padding:8px}
+.prompt-actions details>div{display:flex;flex-wrap:wrap;gap:6px}
+.prompt-actions details[open]{flex-basis:100%}
+header .cuts-link[hidden]{display:none}
