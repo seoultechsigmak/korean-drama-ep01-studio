@@ -5,6 +5,16 @@
   const pages = 'https://seoultechsigmak.github.io';
   const onPC = location.origin === local;
   const onMac = /Mac/.test(navigator.platform);
+  const windowsWeb = location.origin===pages && /^Win/.test(navigator.platform)
+    && location.pathname.startsWith('/korean-drama-ep01-studio/') && window.top===window.self;
+  const connected = onPC || windowsWeb;
+  const connectionHelp='Windows 제작실에 연결할 수 없습니다. 브라우저에서 로컬 네트워크 접근을 허용하고 진행 내역을 다시 확인하세요.';
+  function request(action, options={}) {
+    if (!windowsWeb) return fetch('/api/'+action,options);
+    return fetch(local+'/api/'+action,{...options,credentials:'omit',redirect:'error',
+      referrer:pages+'/korean-drama-ep01-studio/',referrerPolicy:'unsafe-url',
+      headers:{...options.headers,'X-Studio-Client':'windows-v1'}});
+  }
   const library=document.querySelector('.cuts-link');
   if(library)library.hidden=!onMac;
   const start = onMac ? '제작실_시작.command' : '제작실_시작.cmd';
@@ -81,9 +91,11 @@
   }
   let session;
   async function post(action, data = {}, file) {
-    if (!onPC) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
+    if (!connected) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
-      const info = await (await fetch('/api/session', {cache:'no-store'})).json();
+      const res = await request('session',{cache:'no-store'}).catch(()=>null);
+      if(!res?.ok)throw Error(windowsWeb?connectionHelp:'실행기 연결을 확인하세요.');
+      const info = await res.json();
       if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.directionPolicy !== 'direction-v2' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
       session = info.token;
     }
@@ -92,12 +104,12 @@
     else headers['Content-Type'] = 'application/json';
     let response;
     try {
-      response = await fetch('/api/' + action, {
+      response = await request(action, {
         method: 'POST', headers, body: file || JSON.stringify(data),
         signal: action==='reference' ? globalThis.AbortSignal?.timeout?.(45000) : undefined
       });
     } catch {
-      throw Error('로컬 제작실 연결이 끊겼습니다. ' + start + '를 연 뒤 진행 내역을 확인하세요.');
+      throw Error(windowsWeb?connectionHelp:'로컬 제작실 연결이 끊겼습니다. ' + start + '를 연 뒤 진행 내역을 확인하세요.');
     }
     if (response.status === 403) {
       session = null;
@@ -367,7 +379,7 @@
       return;
     }
     if (!onPC && onMac) return StudioDirect.review(plans);
-    if (!onPC) return handoff(plans);
+    if (!connected) return handoff(plans);
     const layout = layoutsByKey[layoutKey()];
     const box = modal('레퍼런스 제작 검토');
     const d = dialog, inputs = [], problems = [], fields = new Map();
@@ -923,7 +935,7 @@
       full.disabled=!groups.every(g=>reviewed.has(g));
       actions.append(full);
     }
-    if (onPC) actions.append(button('진행 내역', historyPanel));
+    if (connected) actions.append(button('진행 내역', historyPanel));
     if (onPC && onMac) actions.append(button('Mac 생성 설정', configureMac));
     update();
   }
@@ -931,6 +943,14 @@
   async function init(intake, message) {
     const menu=document.querySelector('.extras');
     document.addEventListener('click',e=>{if(menu&&!e.target.closest('.extras summary'))menu.open=false});
+    if (windowsWeb) {
+      const jobs=document.getElementById('jobs');
+      jobs.hidden=false;
+      jobs.onclick=historyPanel;
+      jobs.textContent='Windows 연결 확인 · 진행 내역';
+      await findPending(true);
+      return;
+    }
     if (!onPC) return;
     if (location.hash.startsWith('#draft=')) {
       const key = location.hash.slice(7);
@@ -963,7 +983,7 @@
     return p;
   }
   globalThis.StudioProduction = {render, edited, init, finalPlan,
-    castPhoto: onPC ? (castKey,castSha256) => post('cast', {castKey,castSha256}) : null,
-    locationPhoto: onPC ? name => post('location', {name}) : null
+    castPhoto: connected ? (castKey,castSha256) => post('cast', {castKey,castSha256}) : null,
+    locationPhoto: connected ? name => post('location', {name}) : null
   };
 })();
