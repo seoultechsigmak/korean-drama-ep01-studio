@@ -6,7 +6,7 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const model = JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 global.window = global;
-for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'motion', 'episode-builder', 'reference-library', 'higgsfield']) {
+for (const name of ['score-21', 'score-22', 'previs-plan', 'prompt-finish', 'episodes', 'motion', 'episode-builder', 'reference-library', 'higgsfield', 'legacy-stage', 'episode3-previs', 'legacy-groups', 'shot-plan', 'variants']) {
   assert.ok(html.includes('src="studio-' + name + '.js'), name);
   require('./studio-' + name + '.js');
 }
@@ -19,7 +19,12 @@ const build = input => StudioEpisodeBuilder.build({...input,assets}).data;
 const all = {'1-1':model,...model.episode_data};
 for (const source of model.initialSources) all[source.number]=build(source);
 
-function checkScenes(episode) {
+for (const key of ['1-1','1-2']) all[key].review_plan=StudioLegacyStage.build(all[key],key);
+all['2-3'].previs_plan=StudioEpisode3Previs.build(all['2-3']);
+// Keep 2-1 aligned with its already submitted groups (index.html episode switch).
+const current = (key,e) => (key==='2-1'?StudioVariants.frontGroups:StudioVariants.groups)(e,key,30,2);
+
+function checkScenes(episode,groups) {
   const scenes=episode.items.filter(item=>!item.leaf);
   assert.deepEqual(scenes.map(s=>s.id),episode.script.scenes.map(s=>s.id));
   for (const scene of scenes) {
@@ -30,22 +35,23 @@ function checkScenes(episode) {
   const shots=episode.items.filter(item=>item.leaf);
   for (const shot of shots) assert.ok(ids.has(shot.parent),shot.id);
   const parents=new Map(shots.map(shot=>[shot.id,shot.parent]));
-  for (const group of episode.team_prompt_groups) {
+  for (const group of groups) {
     assert.ok(ids.has(group.scene_id),group.id);
     for (const id of group.shot_ids) assert.equal(parents.get(id),group.scene_id,id);
   }
 }
 for (const [key,counts] of Object.entries({
-  '1-1':[6,62,11], '1-2':[7,143,13], '2-1':[6,147,33], '2-2':[6,154,29], '2-3':[6,62,10],
+  '1-1':[6,62,17], '1-2':[7,143,20], '2-1':[6,147,17], '2-2':[6,154,17], '2-3':[6,62,15],
 })) {
   const ep=all[key];
-  assert.deepEqual([ep.script.scenes.length,ep.items.filter(i=>i.leaf).length,ep.team_prompt_groups.length],counts,key);
+  assert.deepEqual([ep.script.scenes.length,ep.items.filter(i=>i.leaf).length,current(key,ep).length],counts,key);
 }
 for(const [key,e] of Object.entries(all)){
-  checkScenes(e);
-  const groups=e.team_prompt_groups;
+  const groups=current(key,e);
+  checkScenes(e,groups);
   for(const group of groups){
-    assert.ok(group.generation_seconds<=45 && group.lead_out_seconds===1,group.id);
+    assert.match(group.text,/^Muse Video 2\.0 ·/);
+    assert.ok(group.generation_seconds<=30 && group.lead_out_seconds===1,group.id);
     assert.equal(group.text.split(StudioPromptFinish.instructions).length,2,group.id);
   }
   if (!['2-1','2-2'].includes(key))continue;
@@ -100,16 +106,16 @@ const revised=build(changed);
 assert.equal(revised.previs_plan.scenes[0].authored,false);
 assert.equal(revised.previs_plan.scenes[1].authored,true);
 const fresh=build({number:'4-1',title:'리허설',paragraphs:['S#1. 강의실 / 낮','- 등장인물: 트랑 / 나디아','트랑이 나디아를 바라본다.','트랑\t안녕하세요?','나디아\t네.'].map(text=>({text}))});
-checkScenes(fresh);
+checkScenes(fresh,current('4-1',fresh));
 assert.ok(fresh.previs_plan.cuts[0].cast.every(a=>a.pose==='seated'));
 assert.ok(fresh.previs_plan.cuts.some(c=>c.camera.mode==='two'));
-assert.ok(fresh.team_prompt_groups[0].text.includes('안녕하세요?'));
+assert.ok(current('4-1',fresh)[0].text.includes('안녕하세요?'));
 const withHeadings=build({number:'4-2',title:'리허설',filename:'script.md',paragraphs:[
   '## ACT 1. 도입','S#1. 강의실 / 낮','트랑\t안녕하세요?',
   '제2막. 전개','S#2. 카페 / 낮','나디아\t네.',
 ].map(text=>({text}))});
-checkScenes(withHeadings);
+checkScenes(withHeadings,current('4-2',withHeadings));
 assert.deepEqual(withHeadings.script.scenes.map(s=>s.id),['E4-2-S01','E4-2-S02']);
 assert.deepEqual(withHeadings.script.scenes.flatMap(s=>s.rows.map(r=>r.raw)),['트랑\t안녕하세요?','나디아\t네.']);
 assert.deepEqual(withHeadings.audio_events.map(e=>e.text),['안녕하세요?','네.']);
-console.log('Passed episode and scene structure, classroom, continuity, umbrella, dialogue, new import and Happy Wan checks.');
+console.log('Passed episode and scene structure, classroom, continuity, umbrella, dialogue, new import and 30s Muse checks.');

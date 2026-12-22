@@ -34,14 +34,14 @@
     const boards=items.filter(e=>e.r.previsSheet);
     const rows=items.filter(e=>!e.r.previsSheet);
     const needVoice = rows.some(({r})=>r.role==='audio' && auto(r));
-    assets.append(el('h3','01　이미지·음성 레퍼런스'),el('p','등록된 인물 시트, 장소 사진, 프리비즈 구도표와 v3 음성을 먼저 사용합니다. 새 의상이 필요할 때만 의상 변경을 선택하세요. 필요한 음성이 없으면 목소리를 고르거나 파일을 첨부해 주세요.','prod-meta'));
+    assets.append(el('h3','01　이미지·음성 레퍼런스'),el('p','등록된 인물 시트, 장소 사진, 프리비즈 구도표와 v3 음성을 먼저 사용합니다. 새 의상이 필요할 때만 의상 변경을 선택하세요.','prod-meta'));
     const native = [...new Set(plans.flatMap(p=>p.nativeSpeakers||[]))];
     assets.append(el('p','프리비즈 구도표 '+boards.length+'장 · 변경된 동선과 물건의 시작·끝 상태 포함 · 각 묶음에서 미리보기 가능','prod-meta'));
     if (native.length) assets.append(el('p','모델 기본 음성 · '+native.join(', ')+' — 한 묶음에서만 말해 별도 음성 파일이나 목소리 선택이 필요 없습니다.','prod-meta'));
     const picks=[];
     let list;
     if (needVoice) {
-      const note=el('p','음성 참조가 필요한 인물의 목소리를 선택하거나 파일을 첨부하세요.','prod-warn');
+      const note=el('p','필요한 음성은 자동으로 선택됩니다.','prod-warn');
       list=button('힉스필드 목소리 불러오기',async()=>{
         list.disabled=true;
         try{
@@ -49,14 +49,14 @@
           if (!voices.length) throw Error('사용 가능한 음성이 없습니다. 직접 음성 파일을 첨부하세요.');
           for (const {select,key} of picks) {
             const current = select.value;
-            select.replaceChildren(new Option('목소리 선택',''));
+            select.replaceChildren(new Option('자동 선택',''));
             for (const v of voices) select.append(new Option(v.name+' · '+(v.voice_type==='element'?'내 음성':'기본'), JSON.stringify(v)));
             select.value = current;
             if (select.selectedIndex<0) select.selectedIndex=0;
           }
           note.textContent='선택한 음색으로 Seed Audio가 한국어 참조 음성을 만듭니다.';
           note.className='prod-meta';
-          answer.replaceChildren();
+          assets.dispatchEvent(new Event('change',{bubbles:true}));
         } catch(err){ note.textContent=err.message; }
         finally{ list.disabled=false; }
       });
@@ -139,7 +139,7 @@
         } else if (auto(r)) {
           const select=el('select');
           select.setAttribute('aria-label',caption+' 목소리');
-          select.append(new Option('먼저 목소리 불러오기',''));
+          select.append(new Option('자동 선택',''));
           picks.push({select,key});
           entry.select=select;
           row.append(select);
@@ -167,7 +167,7 @@
           if(entry.text)entry.text.disabled=!!f;
           if(entry.select)entry.select.disabled=!!f;
           updateCount();
-          answer.replaceChildren();
+          assets.dispatchEvent(new Event('change',{bubbles:true}));
         };
         if(entry.change)entry.change.onchange=sync;
         if(entry.text)entry.text.oninput=()=>{
@@ -215,15 +215,13 @@
           for(const ref of refs)ref.attachment=attachment;
         }
         answer.replaceChildren(el('p','장소 사진과 자료, 폴더, 비용을 확인하고 있습니다…'));
-        for (const {r,key,select} of rows) if(select&&!files.has(key)&&!select.value)
-          throw Error((r.character||r.label)+' 목소리를 선택하거나 음성을 첨부하세요.');
         for(const {refs,key,select,text,change} of rows){
           const f=files.get(key);
           const token=f?(await post('attachment',{},f)).attachment:null;
           for (const ref of refs){
             delete ref.voice;delete ref.attachment;delete ref.brief;delete ref.regenerate;
             if (token) ref.attachment=token;
-            else if (select) ref.voice=JSON.parse(select.value);
+            else if (select?.value) ref.voice=JSON.parse(select.value);
             else if (text && (!change||change.checked)){
               ref.brief=text.value.trim();
               if(change?.checked)ref.regenerate=true;

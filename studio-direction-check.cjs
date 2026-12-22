@@ -103,7 +103,7 @@ function compare(k,limit,layout) {
       'previousCuts','speakers','nativeSpeakers','speakerGroups','motion','previsAudit','stageTags','warnings'])
       assert.deepEqual(p[prop],b[prop],id+' '+prop);
     assert.deepEqual(p.errors,[],id);
-    assert.equal(p.model,limit===30?'muse_video_2_0':'happy_wan',id);
+    assert.equal(p.model,'muse_video_2_0',id);
     assert.ok(p.previsAudit.passed&&p.duration<=limit,id);
     assert.deepEqual(current(p).map(e=>e.cut.id),g.shot_ids,id+' panel IDs');
     assert.deepEqual(current(p),current(b),id+' panel timing and staging');
@@ -182,11 +182,15 @@ function checkEdits(limit,version) {
 }
 
 function checkRepeatedSpeaker(limit) {
-  // Trang → Nadia → Trang. Changing the last speaker leaves the set of voices unchanged.
-  const all=StudioVariants.groups(data['2-1'],'2-1',limit,2);
-  const group=all[1],cue='Spoken once by 트랑: “그건 필통이에요.”';
-  assert.ok(group.text.includes(cue));
-  const edit=line=>plans('2-1',all,[group],g=>g.id===group.id
+  // The pencil-case line moved into the first clip. Both speakers have earlier lines.
+  const all=StudioVariants.frontGroups(data['2-1'],'2-1',limit,2);
+  const cue='Spoken once by 트랑: “그건 필통이에요.”';
+  const group=all.find(g=>g.text.includes(cue));
+  assert.equal(group?.id,'E2-1-S01-30s-G01');
+  assert.equal(all.reduce((count,g)=>count+g.text.split(cue).length-1,0),1);
+  assert.deepEqual([...group.text.matchAll(/^Spoken once by (.+?):/gm)].map(m=>m[1]),
+    ['나디아','트랑','나디아','트랑','나디아']);
+  const edit=(line,target=group)=>plans('2-1',all,[target],g=>g.id===group.id
     ? {...g,text:g.text.replace(cue,line)} : g)[0];
   const words=edit(cue.replace('그건','이건'));
   const speaker=edit(cue.replace('트랑','나디아'));
@@ -196,12 +200,17 @@ function checkRepeatedSpeaker(limit) {
   assert.ok(speaker.prompt.includes('Spoken once by 나디아: “그건 필통이에요.”'));
   assert.deepEqual(words.speakers,speaker.speakers);
   assert.deepEqual(voices(words),voices(speaker));
-  assert.equal(speaker.previousId,all[0].id);
+  assert.equal(speaker.previousId,'');
+  const next=edit(cue.replace('트랑','나디아'),all[1]);
+  assert.deepEqual(next.errors,[]);
+  assert.equal(next.previousId,group.id);
+  assert.deepEqual(next.previousCuts,speaker.shots);
   assert.ok(!words.warnings.some(w=>w.includes('화자')));
   assert.ok(speaker.warnings.some(w=>w.includes('화자')));
 }
 
-for(const limit of [30,45]) {
+{
+  const limit=30;
   for(const layout of ['groups','frontGroups','oldGroups']) {
     const checked=episodes.flatMap(k=>compare(k,limit,layout));
     const fresh=compare('9-1',limit,layout);

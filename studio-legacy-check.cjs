@@ -54,7 +54,8 @@ function timeline(groups) {
 }
 
 const expected = {'1-1': [11, 17], '1-2': [13, 20], '2-3': [10, 15]};
-const adaptive = {'1-1': [19,20], '1-2':[25,28], '2-3':[15,18]};
+// Historical 45s source is retained to compare every time cue against the 30s cut list.
+const current = {'1-1':17, '1-2':20, '2-3':15};
 for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_data})) {
   const source = data.team_prompt_groups;
   const original = JSON.stringify(source);
@@ -68,7 +69,8 @@ for (const [episode, data] of Object.entries({'1-1': model, ...model.episode_dat
     const front=StudioVariants.frontGroups(data,episode,limit);
     assert.ok(front.some((g,i)=>g.generation_seconds>previous[i].generation_seconds));
     assert.equal(front.length, expected[episode][limit === 45 ? 0 : 1]);
-    assert.equal(groups.length, adaptive[episode][limit === 45 ? 0 : 1]);
+    assert.equal(groups.length, limit === 30 ? current[episode] : expected[episode][0]);
+    assert.deepEqual([...new Set(groups.flatMap(g=>g.shot_ids))], source.flatMap(g=>g.shot_ids));
     for (const [i, g] of groups.entries()) {
       const plan = plans[i];
       assert.deepEqual(plan.errors, [], g.id);

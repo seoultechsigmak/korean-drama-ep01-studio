@@ -9,7 +9,7 @@
             <div class="intake-heading">
                 <div>
                     <h2 id="intake-title">대본 등록</h2>
-                    <p>대본 하나로 콘티와 프리비즈, Muse Video 2.0 최대 30초 프롬프트를 만듭니다. 구도와 프롬프트를 확인한 뒤 승인한 묶음만 힉스필드에서 생성합니다.</p>
+                    <p>회차와 대본을 입력하면 콘티, 프리비즈, 프롬프트가 만들어집니다.</p>
                 </div>
                 <button class="intake-close" type="button" data-close-intake aria-label="대본 등록 닫기">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -359,7 +359,7 @@
             }
             showResult(prepared);
             record = prepared;
-            status.textContent = number + "화 프리비즈와 프롬프트가 준비됐습니다.";
+            status.textContent = number + "화 콘티가 준비됐습니다.";
             if (autoPreview) await openPreview(prepared);
             else if (dialog.open) element("intake-result-heading").focus();
             return prepared;

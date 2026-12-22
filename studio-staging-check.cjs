@@ -16,13 +16,15 @@ const data={'1-1':model,...model.episode_data};
 for(const k of ['1-1','1-2'])data[k].review_plan=StudioLegacyStage.build(data[k],k);
 data['2-3'].previs_plan=StudioEpisode3Previs.build(data['2-3']);
 for(const s of model.initialSources)data[s.number]=StudioEpisodeBuilder.build({...s,assets}).data;
-const groups=(k,n)=>StudioVariants.groups(data[k],k,n);
+// Match the shared studio's episode selector, including the approved 17-clip layout.
+const groups=(k,n)=>(k==='2-1'?StudioVariants.frontGroups:StudioVariants.groups)(data[k],k,n);
 const make=(k,n,chosen=groups(k,n),edited=g=>g)=>StudioAssets.directions(data[k],
   StudioVariants.plans(data[k],k,groups(k,n),chosen,edited));
 const copy=p=>JSON.parse(JSON.stringify(p,(k,v)=>k==='board'?undefined:v));
 const crypto=require('node:crypto'), path=require('node:path');
 // Revised drafts retain their dialogue and custom inputs, but not retired scene collages.
-for(const limit of [30,45]){
+{
+  const limit=30;
   for(const k of Object.keys(data))for(const g of groups(k,limit)){
     assert.ok(!g.text.includes('소품 시트 · '));
     const upgraded=StudioVariants.migrateSheet(g,old=>old.text+'\n수동 연출 유지');
@@ -109,14 +111,15 @@ function checkMotion(p) {
   assert.match(p.prompt,/Never hide, skip or replace visible action/);
   return block[1].split('\nEND MOTION CHECKS')[0];
 }
-for (const n of [30,45]) {
+{
+  const n=30;
   const byScene=scene=>make('2-1',n).filter(p=>p.scene===scene).map(checkMotion).join('\n');
   assert.match(byScene(1),/release\] 트랑 left 안경케이스 .*falls freely/);
   assert.doesNotMatch(byScene(1),/필통 [^·\n]*gravity/);
   assert.match(byScene(2),/place\] 직원 left 홍차/);
   assert.match(byScene(2),/pickup\] 직원 left 홍차 .*handoff\] 직원 left 홍차 → 트랑/);
   assert.match(byScene(2),/handoff\] 직원 right 라떼 → 아델 .*release\] 직원 right 라떼/);
-  for(const k of Object.keys(data))for(const build of [StudioVariants.oldGroups,StudioVariants.frontGroups]){
+  for(const k of Object.keys(data))for(const build of [StudioVariants.groups,StudioVariants.oldGroups,StudioVariants.frontGroups]){
     const gs=build(data[k],k,n);
     for(const p of StudioAssets.directions(data[k],StudioVariants.plans(data[k],k,gs,gs,g=>g))){
       assert.deepEqual(p.errors,[],p.id);
@@ -125,7 +128,8 @@ for (const n of [30,45]) {
   }
 }
 let total=0,peak=0;
-for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
+for(const k of ['1-1','1-2','2-1','2-2','2-3']){
+  const n=30;
   const all=groups(k,n),plans=make(k,n);
   const seen=new Set();
   let prev;
@@ -174,7 +178,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
       }
     }
     peak=Math.max(peak,images.length);
-    assert.ok(images.length<=(n===30?20:50));
+    assert.ok(images.length<=20);
     assert.deepEqual(images.map(r=>r.tag),images.map((r,i)=>'@IMAGE'+(i+1)));
     const used=new Set(p.prompt.match(/@(?:IMAGE|AUDIO|VIDEO)\d+/g));
     assert.deepEqual(used,new Set(p.refs.map(r=>r.tag)),p.id);
@@ -197,11 +201,13 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
     }
     if(k==='2-1'&&p.scene===2&&p.sequence===1){
       assert.match(p.prompt,/yaw 0° pitch 21° FOV 56°/);
+      assert.equal(entries[5].cut.number,6);
+      assert.match(p.prompt,/^#6 .*라떼 직원 right hand .*→아델 right hand/m);
       assert.match(p.prompt,/직원 \(3.56,4.93\)→\(4.54,4.49\)/);
       assert.match(p.prompt,/홍차 직원 left hand .*→\(4.34,3.78,0.87\)/);
     }
     if(k==='2-1'&&p.scene===2&&p.sequence===2){
-      assert.match(p.prompt,/라떼 직원 right hand .*→아델 right hand/);
+      assert.doesNotMatch(p.prompt,/라떼 직원 right hand .*→아델 right hand/);
       assert.doesNotMatch(p.prompt,/Place the unattended laptop near the restroom/);
     }
     if(k==='2-1'&&p.scene===2){
@@ -212,7 +218,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
     if(k==='2-1'&&p.scene===5)assert.ok(images.some(r=>r.locationPhoto==='운동장벤치'));
     if(k==='1-2'&&p.scene===5)assert.ok(images.some(r=>r.lookupTitle==='생활관 앞'));
     if(k==='2-2'&&p.scene===2)assert.ok(images.some(r=>r.locationPhoto==='붕어방 잔디'));
-    if(k==='1-1'&&p.scene===6&&n===30){
+    if(k==='1-1'&&p.scene===6){
       const s=entries.find(e=>e.cut.id==='S06-BC002');
       assert.ok(s.from===0?s.to>0&&s.to<1:s.from===prev.refs.find(r=>r.boardId===prev.id).board.entries.at(-1).to);
     }
@@ -230,14 +236,16 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3'])for(const n of [30,45]){
   const yaw=c.camera.yaw;c.camera.yaw+=.25;
   assert.notEqual(make(k,n,[first])[0].prompt,plans[0].prompt);c.camera.yaw=yaw;
 }
-assert.equal(total,249);
-for(const n of [30,45]){
+assert.equal(total,86);
+{
+  const n=30;
   const all=make('2-1',n);
   const boardFor=(scene,no)=>all.filter(x=>x.scene===scene).map(p=>p.refs.find(r=>r.previsSheet&&!r.inherited).board)
     .find(b=>b.entries.some(e=>e.cut.number===no));
-  assert.deepEqual(boardFor(3,5).entries.map(e=>e.cut.number),[5,6,7,8,9]);
+  assert.equal(all.length,17);
+  assert.deepEqual(boardFor(3,5).entries.map(e=>e.cut.number),[1,2,3,4,5,6,7,8,9]);
   const pitch=boardFor(5,9);
-  assert.deepEqual(pitch.entries.map(e=>e.cut.number),[9,10,11]);
+  assert.deepEqual(pitch.entries.map(e=>e.cut.number),[9,10,11,12,13,14]);
   assert.equal(pitch.entries[0].end,6.5);
   assert.deepEqual(pitch.entries[0].cut.events.map(e=>e.kind),
     ['pickup','place','release','contact','contact','contact','stop']);
@@ -266,7 +274,8 @@ for(const n of [30,45]){
 }
 // Both shot boundaries and the timed boards must follow the selected layout,
 // even when the user requests just the second job of a scene.
-for(const limit of [30,45]) {
+{
+  const limit=30;
   const ep=data['2-1'];
   const previous=StudioVariants.oldGroups(ep,'2-1',limit);
   const jobs=StudioVariants.plans(ep,'2-1',previous,previous,g=>g);
@@ -277,11 +286,16 @@ for(const limit of [30,45]) {
   const [single]=StudioVariants.plans(ep,'2-1',previous,[selected],g=>g);
   assert.deepEqual(copy(single),copy(second));
   const [next]=make('2-1',limit,groups('2-1',limit).filter(g=>g.id===second.id));
-  assert.notDeepEqual(next.previousCuts,second.previousCuts);
-  assert.equal(next.previousCuts.at(-1).end,12.6);
+  assert.deepEqual(next.previousCuts,first.shots);
   assert.deepEqual(next.errors,[]);
+  const adaptive=StudioVariants.groups(ep,'2-1',limit);
+  const [different]=StudioVariants.plans(ep,'2-1',adaptive,adaptive.filter(g=>g.id===second.id),g=>g);
+  assert.notDeepEqual(different.previousCuts,next.previousCuts);
+  assert.deepEqual(different.previousCuts,[{num:1,start:0,end:21.6}]);
+  assert.deepEqual(different.errors,[]);
 }
-for(const n of [30,45]) {
+{
+  const n=30;
   const k='8-1';
   data[k]=StudioEpisodeBuilder.build({number:k,title:'공통 자료',assets,paragraphs:[
     'S#1. 카페 / 낮','- 등장인물: 트랑 / 직원','트랑이 츄리닝을 입고 커피를 마신다.',
@@ -311,10 +325,15 @@ for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 �
   data[k]=StudioEpisodeBuilder.build({number:k,title:'기록',assets,paragraphs:[
     'S#1. '+place+' / 낮','- 등장인물: 트랑 / 나디아','트랑이 컵을 들고 나디아에게 건넨다.',
     '나디아가 창가로 걸어간다.','나디아\t안녕.'].map(text=>({text}))}).data;
-  for(const n of [30,45]){
-    const p=make(k,n)[0];assert.deepEqual(p.errors,[]);
-    assert.match(checkMotion(p),/트랑이 컵을 들고 나디아에게 건넨다/);
-    assert.deepEqual(p.motion,{level:'handoff',target:20,exception:false});
+  {
+    const clips=make(k,30);
+    assert.equal(clips.length,1);
+    const [p]=clips;
+    assert.deepEqual(p.errors,[]);
+    assert.match(checkMotion(p),/SH01 \| panels 1 \| #1 트랑이 컵을 들고 나디아에게 건넨다.*컵 트랑 right hand → 나디아 right hand, handoff, receiving grip before release/);
+    assert.deepEqual(p.motion,{level:'handoff',target:30,exception:false});
+    assert.ok(p.duration<=30);
+    assert.equal(p.prompt.split('Spoken once by 나디아: “안녕.”').length,2);
     assert.ok(p.refs.some(r=>r.realLocation&&r.label.includes(expected)),place);
     if(place==='중앙도서관 정문'){
       assert.equal(p.refs.filter(r=>r.realLocation).length,2);
@@ -326,4 +345,12 @@ for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 �
     assert.ok(p.prompt.includes('컵')&&p.prompt.includes('yaw'));
   }
 }
-console.log('Passed',total,'staged video groups plus eighteen new location cases. Max images:',peak);
+// There is room for the approach but not the entire transfer in the first clip.
+{
+  const steps=[{ms:24000},{ms:3000},{ms:3000,locked:true},{ms:2000}];
+  const batches=StudioMotion.partition(steps,30);
+  assert.equal(batches[0].end,1,'split inside a protected action');
+  assert.equal(batches[1].end,4);
+  assert.deepEqual([batches[0].duration,batches[1].duration],[25000,9000]);
+}
+console.log('Passed',total,'staged video groups plus nine new location cases. Max images:',peak);
