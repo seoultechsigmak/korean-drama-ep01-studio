@@ -320,27 +320,11 @@
   }
 
   function handoff(plans) {
-    const muse = onMac && plans[0].limit===30;
-    const target = muse ? 'http://127.0.0.1:48318' : local;
-    const body = modal(muse?'Mac에서 생성 검토':'이 PC에서 생성 검토');
+    const target=local;
+    const body = modal('이 PC에서 생성 검토');
     body.append(el('strong',plans[0].episode+'화 · '+plans[0].limit+'초 · 프롬프트 '+versionName(plans[0].promptVersion)+' · '+plans.length+'묶음'));
-    if(muse){
-      body.append(el('p','이 Mac에서 제작실_30초_로컬.command를 먼저 실행하세요.'));
-      const missing=new Map();
-      for(const p of plans)for(const r of p.refs){
-        if(r.role==='image'&&!r.url&&!r.previsSheet&&!r.previous)
-          missing.set(r.assetKey||r.label,r.label);
-      }
-      if(missing.size){
-        body.append(el('strong','누락 이미지 · Seedream 5.5 · 1K'));
-        for(const label of missing.values())body.append(el('p',label));
-        body.append(el('p','인물 16:9 3패널 · 소품 1:1 단일 · 장소 16:9 4패널','prod-meta'));
-      }
-      body.append(el('p','Mac에서 비용을 확인하고 승인하면 필요한 이미지와 영상을 차례로 생성합니다.'));
-    }else{
     body.append(el('p', start + '를 먼저 실행해 주세요. 이 컴퓨터에서 이미지와 음성 레퍼런스 제작을 승인하고, 완성된 자료를 확인한 뒤 영상 제작을 따로 승인합니다.'));
     body.append(el('p', individualPolicy, 'prod-meta'));
-    }
     body.append(el('p', '새 창이 연결되지 않으면 실행 창과 팝업 허용 여부를 확인하세요.', 'prod-meta'));
     body.append(button('검토할 묶음 보내기', () => {
       const popup = window.open(target + '/?episode=' + encodeURIComponent(plans[0].episode) +
@@ -348,12 +332,6 @@
       if (!popup) {body.append(el('p','팝업을 허용한 뒤 다시 시도하세요.'));return;}
       const ready = e => {
         if (e.source !== popup || e.origin !== target) return;
-        if(muse){
-          if(e.data!=='studio-ready')return;
-          window.removeEventListener('message',ready);
-          popup.postMessage({kind:'review-studio',plans},target);
-          return;
-        }
         if (['studio-ready','studio-ready-episode-v1','studio-ready-previs-v1','studio-ready-cast-v1','studio-ready-local-repair-only-v1','studio-ready-scene-color-v1','studio-ready-references-first-v1','studio-ready-physical-action-v1','studio-ready-preflight-v1'].includes(e.data)) {
           window.removeEventListener('message', ready);
           body.append(el('p','프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.','prod-warn'));
@@ -388,6 +366,7 @@
       modal('제작실 업데이트 필요').append(el('p','공개 제작실과 로컬 실행기를 모두 최신 버전으로 열고 한 가지 길이와 프롬프트 버전을 선택하세요.'));
       return;
     }
+    if (!onPC && onMac) return StudioDirect.review(plans);
     if (!onPC) return handoff(plans);
     const layout = layoutsByKey[layoutKey()];
     const box = modal('레퍼런스 제작 검토');
@@ -680,7 +659,7 @@
   let renderNumber = 0;
   function render({data, episode, groups, tab, scope, query, setTab, limit, chooseLimit, previousLayout, referenceHTML, promptVersion, choosePromptVersion, download}) {
     const current = ++renderNumber;
-    if(library) library.hidden=!onMac || limit!==30;
+    if(library) library.hidden=!onMac;
     if (!['prompts','previs'].includes(tab)) return;
     if (onPC && tab==='prompts' && location.hash==='#estimate' && groups.length && !scope && !query) {
       history.replaceState(null, '', location.pathname + location.search);

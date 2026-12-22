@@ -35,16 +35,16 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 </style><link rel="stylesheet" href="studio-intake.css?v=20261214wan">
 <link rel="stylesheet" href="studio-library.css">
 <link rel="stylesheet" href="studio-previs.css?v=layout1222">
-<link rel="stylesheet" href="studio-production.css?v=muse30-library1-direction2">
+<link rel="stylesheet" href="studio-production.css?v=direct1-direction2">
 </head><body data-ui-version="2">
 <div id="banner" class="banner" role="status" hidden><span id="banner-text"></span><button id="reload" hidden>새로고침</button></div>
 <header><svg class="waves" viewBox="0 0 540 290" fill="none" aria-hidden="true" id="waves"></svg><div class="brand"><h1 id="project-title">국제교류처 드라마</h1><p id="episode-title">1-1화 · 오늘부터 1일</p><p id="episode-state" hidden></p></div><div class="studio-header-tools">
  <label for="episode-select">회차</label>
  <select id="episode-select" aria-describedby="episode-state"></select>
- <a class="cuts-link" href="http://127.0.0.1:48318/cuts/" target="_blank" rel="noopener noreferrer" title="Mac에서 제작실_30초_로컬.command를 실행하세요">컷 보관함</a>
+ <button type="button" class="cuts-link">컷 보관함</button>
  <details class="extras"><summary>도구</summary><div>
  <button type="button" id="open-intake" class="primary">대본 넣기</button>
- <button type="button" id="open-library">자료실</button></div></details>
+ <button type="button" id="open-library">자료실</button><button id="jobs">진행 내역</button><button id="setup">저장 설정</button></div></details>
 </div></header>
 <div id="reference-notice" hidden role="status"></div>
 <div class="layout" id="episode-panel" aria-label="회차 자료"><aside><p class="eyebrow">장면</p><nav id="navigation" aria-label="씬 선택"></nav><p class="side-note" id="side-note">1-1화 · 오늘부터 1일</p></aside><main>
@@ -76,13 +76,14 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 <script src="studio-variants.js?v=direction2"></script>
 <script src="studio-shot-plan.js?v=direction2"></script>
 <script src="studio-assets.js?v=referencesfirst1"></script>
-<script src="studio-production.js?v=muse30-library1"></script>
+<script src="studio-direct.js?v=direct1"></script>
+<script src="studio-production.js?v=direct1"></script>
 <script src="studio-reference-library.js?v=locations3"></script>
 <script src="studio-cast-catalog.js?v=castprops1"></script>
 <script src="studio-cast.js?v=castsync1"></script>
 <script src="studio-library.js?v=castsync1"></script>
 <script src="studio-locations.js?v=locations3"></script>
-<script src="studio-previs-player.js?v=muse30-library1"></script>
+<script src="studio-previs-player.js?v=direct1"></script>
 <script src="studio-legacy-stage.js?v=layout1222"></script>
 <script src="studio-stage-text.js?v=direction2"></script>
 <script src="studio-stage-board.js?v=preflight1"></script>

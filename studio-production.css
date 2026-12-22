@@ -140,3 +140,9 @@ header{overflow:visible!important;z-index:20;padding:16px 28px;min-height:90px}
 .prompt-actions details>div{display:flex;flex-wrap:wrap;gap:6px}
 .prompt-actions details[open]{flex-basis:100%}
 header .cuts-link[hidden]{display:none}
+
+.studio-header-tools button.cuts-link{background:#203d7c;color:white}
+.cut-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}
+.cut-grid h3{grid-column:1/-1;margin:18px 0 0}
+.cut-grid video{width:100%;aspect-ratio:16/9;background:#111;margin:8px 0}
+.cut-grid .prod-actions{justify-content:space-between}

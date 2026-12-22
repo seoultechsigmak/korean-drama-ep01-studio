@@ -1435,10 +1435,14 @@
             let url=r.url;
             if(r.private) {
                 const lookup=window.StudioProduction?.locationPhoto;
+                if(!lookup && /Mac/.test(navigator.platform)){
+                    notice('장소 사진이 없으면 생성 검토에서 장소 이미지를 준비합니다.');
+                    return;
+                }
                 if(!lookup) {
                     const n=notice('힉스필드에 등록된 사진입니다. 이 컴퓨터에서 제작실 실행기를 열고 같은 씬의 ‘장소 사진’을 눌러 주세요.');
                     link.textContent='로컬 제작실에서 보기 ↗';
-                    link.href=(Number(limit)===30 && /Mac/.test(navigator.platform)?'http://127.0.0.1:48318/?':'http://127.0.0.1:48317/?')+new URLSearchParams({episode,limit,tab:'previs',scene:sceneNumber});
+                    link.href='http://127.0.0.1:48317/?'+new URLSearchParams({episode,limit,tab:'previs',scene:sceneNumber});
                     n.append(link);
                     return;
                 }
