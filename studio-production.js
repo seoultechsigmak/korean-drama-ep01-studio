@@ -356,7 +356,7 @@
     if(!view)return;
     if(!online()){
       host.hidden=false;
-      host.append(el('span',connected?'제작 서버 연결 확인 필요':'바탕화면의 ‘제작실 열기’를 눌러 주세요.'),button('다시 연결',refresh));
+      host.append(el('span',connected?'제작 서버 연결 확인 필요':/Mac/.test(navigator.platform)?'제작실 폴더의 ‘제작실_시작.command’를 열어 주세요.':'바탕화면의 ‘제작실 열기’를 눌러 주세요.'),button('다시 연결',refresh));
       return;
     }
     const ep=view.episode,items=jobsFor(view),busy=state.busy;
