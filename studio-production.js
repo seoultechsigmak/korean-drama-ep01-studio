@@ -360,27 +360,25 @@
       return;
     }
     const ep=view.episode,items=jobsFor(view),busy=state.busy;
-    const legacy=view.limit===45?jobsFor(view,true).length:0;
-    const total=view.groups.length;
     if(view.tab==='prompts')for(const card of document.querySelectorAll('#prompt-list [data-planned]')){
       if(items.some(x=>x.id===card.dataset.planned)&&!card.querySelector('.existing-film')){
         const open=button('기존 영상 보기',openFilms,'existing-film');
         card.querySelector('.prompt-actions').prepend(open);
       }
     }
+    if(view.selected&&view.tab!=='films')filmList();
     const status=el('div',undefined,'work-state');
     const tools=el('div',undefined,'work-tools');
     const mode=state.control;
-    const current=String(state.current||'').replace(/^E(.+)-S0?(\d+)(?:-V2)?-(30|45)s-G0?(\d+)(?:-SH0?(\d+)-ADD\d*)?$/,(_,e,s,l,g,sh)=>e+'화 · '+l+'초 · S#'+s+' 영상 '+g+(sh?' · 추가 샷 '+sh:''));
-    const count=items.length;
+    const current=String(state.current||'').replace(/^E(.+)-S0?(\d+)(?:-V2)?-(30|45)s-G0?(\d+)(?:-(?:ALT|R)\d+)?(?:-SH0?(\d+)-ADD\d*)?$/,(_,e,s,l,g,sh)=>e+'화 · '+l+'초 · S#'+s+' 영상 '+g+(sh?' · 샷 '+sh:''));
     const text=busy ? (mode==='cancel'?'남은 작업 취소 중':mode==='pause'?(state.paused?'일시정지됨':'다음 생성 전 일시정지'):'제작 중')
-      :state.cancelled?'남은 작업 취소됨':state.error?'작업 확인 필요':count===total&&total?'제작 완료':count?'제작된 영상':'';
-    if(!text&&!legacy){host.hidden=true;return;}
+      :state.cancelled?'남은 작업 취소됨':state.error?'작업 확인 필요':'';
+    // Only a running job or a problem belongs here. Finished films are in their own tab.
+    if(!text){host.hidden=true;return;}
     if(text)status.append(el('strong',text));
     if(busy) status.append(el('span',[current,state.message].filter(Boolean).join('  ')));
     else if(state.error&&!state.cancelled)status.append(el('span',state.error));
-    if(count&&total)status.append(el('span',ep+'화 · '+view.limit+'초 · '+count+' / '+total+'개'));
-    if(legacy&&!busy)status.append(el('span',ep+'화 이전 45초 영상 '+legacy+'개는 새 제작에 포함되지 않습니다.'));
+    if(state.total)status.append(el('span',(state.completed||[]).length+' / '+state.total+'개 완성'));
     if(busy&&state.runId&&mode!=='cancel'){
       const id=state.runId;
       function control(name,action){
@@ -393,7 +391,7 @@
       }
       tools.append(mode==='pause'?control('이어하기','continue'):control('일시정지','pause'),control('남은 작업 취소','cancel'));
     }
-    if(view.tab!=='films'&&(items.length||legacy))tools.append(button('영상 보기',openFilms));
+    if(view.tab!=='films'&&items.length)tools.append(button('영상 보기',openFilms));
     host.append(status,tools);
     host.hidden=false;
   }
@@ -419,13 +417,38 @@
       if(old)invalidate();
     }finally{
       reading=false;
-      $('studio-status').hidden=false;
       progress();
       void loadRescue(true);
       poll=setTimeout(refresh,state?.busy?3500:15000);
     }
   }
-  function selected(){return view.groups.filter(g=>view.selected.has(g.scene_id));}
+  // Films the user left out of a chosen scene. A new split makes new groups and starts over.
+  const skipped=new WeakSet();
+  const inScenes=()=>view.groups.filter(g=>view.selected.has(g.scene_id));
+  function selected(){return inScenes().filter(g=>!skipped.has(g));}
+  function filmList(){
+    let box=$('desk-films');
+    if(!box){box=el('details');box.id='desk-films';$('desk-selection').after(box);}
+    const groups=inScenes(),made=new Set(jobsFor(view).map(x=>x.id)),again=g=>made.has(storedId(g.id,view.limit));
+    const key=JSON.stringify(groups.map(g=>[g.id,again(g)]));
+    box.hidden=!groups.length;
+    const label=()=>{
+      const now=selected(),old=now.filter(again).length;
+      box.firstChild.textContent='제작할 영상 '+now.length+'개'+(old?' · 다시 만드는 영상 '+old+'개':'');
+    };
+    if(box.dataset.key!==key){
+      box.dataset.key=key;
+      const rows=groups.map(g=>{
+        const pick=el('input'),row=el('label'),[,scene,number]=/-S0*(\d+)-.*G0*(\d+)$/.exec(storedId(g.id,view.limit));
+        pick.type='checkbox';pick.checked=!skipped.has(g);
+        pick.onchange=()=>{if(pick.checked)skipped.delete(g);else skipped.add(g);label();invalidate();};
+        row.append(pick,' S#'+scene+' 영상 '+number+(again(g)?' · 새 버전':''));
+        return row;
+      });
+      box.replaceChildren(el('summary'),...rows);
+    }
+    label();
+  }
   function counts(){
     const picks=[...document.querySelectorAll('.scene-check')];
     for(const b of picks){
@@ -433,12 +456,13 @@
       b.indeterminate=!b.dataset.scene&&view.selected.size>0&&!b.checked;
     }
     $('desk-selection').replaceChildren(el('span',view.selected.size+'개 씬 선택'),el('small',StudioAssets.title(view.limit)));
+    filmList();
   }
   function clear(){
     ++seq;clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;view=null;
     resetRescue();
     hero().disabled=true;$('desk-assets').replaceChildren();$('desk-estimate').replaceChildren();
-    $('desk-checks')?.replaceChildren();
+    $('desk-checks')?.replaceChildren();$('desk-films')?.remove();
     $('desk-options').hidden=true;$('studio-status').replaceChildren();
   }
   function invalidate(delay=550,reuse=null){
@@ -449,9 +473,9 @@
     if(submitting){$('desk-estimate').textContent='승인한 작업을 등록 중입니다…';return;}
     const out=$('desk-estimate');
     if(!reuse){$('desk-assets').replaceChildren();$('desk-checks')?.replaceChildren();$('desk-options').hidden=true;$('desk-options').open=false;}
-    const label=!view.selected.size?'제작할 씬을 선택하세요':!online()?'제작 서버 연결 대기':state.busy?'작업이 끝나면 제작할 수 있어요':'예상 비용 확인 중…';
+    const label=!view.selected.size?'제작할 씬을 선택하세요':!selected().length?'제작할 영상을 선택하세요':!online()?'제작 서버 연결 대기':state.busy?'작업이 끝나면 제작할 수 있어요':'예상 비용 확인 중…';
     out.textContent=label;
-    if(!view.selected.size||!online()||state.busy)return;
+    if(!selected().length||!online()||state.busy)return;
     scheduled=setTimeout(()=>prepare(id,reuse),delay);
   }
   const wanWriting = new WeakMap();
@@ -597,11 +621,11 @@
           return;
         }
       }
-      if(!q.lines.length&&q.reused.length===plans.length){out.replaceChildren(el('span','선택한 씬은 제작 완료'),button('영상 보기',openFilms));return;}
+      // An older local server still swaps in earlier films instead of making the chosen ones.
+      if(q.reused.length)throw Error('제작 서버를 최신 버전으로 업데이트하세요.');
       if(!q.ticket||!q.lines.length)throw Error('비용을 다시 확인하세요.');
       const subtotal=el('details');
       subtotal.append(el('summary','예상 비용  '+money(q.total)),el('p','이미지·음성  '+money(q.referenceCost)),el('p','영상  '+money(q.videoCost)));
-      if(q.reused.length)subtotal.append(el('p','기존 영상 '+q.reused.length+'개 재사용'));
       for(const a of q.assets||[])if(a.cost)subtotal.append(el('p',a.label+'  '+money(a.cost)));
       for(const note of q.notices??[])omitted.push(el('p',note,'prod-warn'));
       out.replaceChildren(...omitted,el('span','새 영상 '+q.lines.length+'개'),subtotal);

@@ -68,7 +68,7 @@ def _pack(plans, assets, blobs):
     stored = []
     for plan in plans:
         row = _pick(plan, 'id episode scene sequence limit model seconds duration prompt speakers '
-                          'stageVersion stageTags fingerprint hashes motion previsAudit promptVersion finalPrompt')
+                          'stageVersion stageTags fingerprint hashes motion previsAudit promptVersion finalPrompt attemptId')
         row['shots'] = [_pick(s, 'num start end') for s in plan['shots']]
         _check(row['shots'] == plan['shots'])
         row['refs'] = []
@@ -131,7 +131,8 @@ def _verify(data, runner):
     for p in data['plans']:
         _check(p['id'] == group_id(p, p['sequence'], production=production) and p['episode'] == data['episode']
                and p['limit'] == data['seconds'] and p['model'] == video_settings(p['limit'])['model']
-               and p['stageVersion'] == data['policy']['staging'])
+               and p['stageVersion'] == data['policy']['staging']
+               and ('attemptId' not in p or production and re.fullmatch(re.escape(p['id'])+r'-R\d{2,}', p['attemptId'])))
         if production and p['limit'] == 45:
             _check(p.get('promptVersion') == 2 and 2 <= p['seconds'] <= 45)
             for r in p['refs']:
@@ -203,6 +204,7 @@ class ApprovedRun:
     def claim_video(self, plan, price, manifest, *, existing_job=None):
         """One durable transaction before submitting. Neither debit nor claim can be orphaned."""
         total = round(self.spent + price, 6)
+        gid = plan.get('attemptId', plan['id'])
         _check(self.data.get('phase') == 'production' and math.isfinite(price)
                and 0 <= price <= self.data['prices'][plan['id']] and total <= self.data['cap'],
                '승인한 영상별 비용 또는 총액을 초과했습니다.')
@@ -213,9 +215,9 @@ class ApprovedRun:
                 _check(price == 0)
                 bound = db.execute("""UPDATE jobs SET job=? WHERE gid=? AND job IS NULL
                       AND NOT EXISTS (SELECT 1 FROM jobs WHERE job=?)""",
-                      (existing_job, plan['id'], existing_job))
+                      (existing_job, gid, existing_job))
                 _check(bound.rowcount == 1, '이미 다른 묶음에 연결된 원본입니다.')
-                db.execute("UPDATE studio_review SET stage='회수 대기' WHERE gid=?", (plan['id'],))
+                db.execute("UPDATE studio_review SET stage='회수 대기' WHERE gid=?", (gid,))
             changed = db.execute("""UPDATE studio_runs SET spent=?
                        WHERE digest=? AND state='active' AND epoch=? AND spent=? AND cap>=?""",
                        (total, self.key, self.epoch, self.spent, total))
@@ -309,6 +311,7 @@ class ApprovedRun:
         from studio_production import legacy_id
         plans = self.data['plans']
         production = self.data.get('phase') == 'production'
+        from studio_episode_run import submitted
         _check(_previous(self.runner, plans, production) == self.data['previous'])
         records = self.db.rows()
         if production and self.data['seconds'] == 45:
@@ -327,7 +330,7 @@ class ApprovedRun:
             gid = p['id']
             old = legacy_id(gid)
             _check(old == gid or old not in records)
-            row = records.get(gid)
+            row = submitted(p, records)   # An earlier version is not this run's payment.
             if p['scene'] in held:
                 # A successor cannot have been submitted using an unpassed clip.
                 _check(not row, '검수 보류 이후 같은 씬에 제출 기록이 있습니다.')

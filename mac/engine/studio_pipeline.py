@@ -990,6 +990,7 @@ class Pipeline:
             def enqueue(p):
                 check(p)
                 gid = p['id']
+                storage = p.get('attemptId', gid)
                 self.runner.update(current=gid, message='씬 폴더와 최종 견적 확인 중')
                 scene = 'S#' + str(p['scene'])
                 try:
@@ -1015,6 +1016,8 @@ class Pipeline:
                 manifest = {k:p[k] for k in ('id','episode','shots','limit','model','seconds','duration','prompt')}
                 if self.production:
                     manifest.update(production=True, scope=self.runner.scope)
+                if storage != gid:
+                    manifest['attemptId'] = storage
                 if 'finalPrompt' in p:
                     manifest['finalPrompt'] = p['finalPrompt']
                 if 'promptVersion' in p:
@@ -1035,7 +1038,9 @@ class Pipeline:
                     from studio_rescue import find_existing, label_new
                     self.runner.checkpoint()
                     try:
-                        existing = find_existing(self.hf, self.runner.scope, target, p['model'], gid, args['prompt'])
+                        # A film already linked here is an earlier version, never the one being made.
+                        used = () if storage == gid else {r['job'] for r in self.db.execute('SELECT job FROM jobs WHERE job IS NOT NULL')}
+                        existing = find_existing(self.hf, self.runner.scope, target, p['model'], storage, args['prompt'], skip=used)
                     except (RuntimeError, ValueError, OSError, LookupError, TypeError, AttributeError) as exc:
                         self.held_scenes[p['scene']] = '중복 확인 실패 · ' + str(exc)[:500]
                         return None
@@ -1069,10 +1074,10 @@ class Pipeline:
                         raise
                     # The remote service may have billed this exact submission.
                     # Keep its reservation and claim until a human links the job.
-                    self.stage(gid, '제출 확인 필요', str(exc))
+                    self.stage(storage, '제출 확인 필요', str(exc))
                     self.held_scenes[p['scene']] = str(exc)[:2000]
                     return None
-                self.db.submitted(gid, item['id'])
+                self.db.submitted(storage, item['id'])
                 self.runner.update(cost=self.spent)
                 ensure(item.get('folder_id') in (None, target), '제출된 영상의 폴더가 달라 중단했습니다.')
                 if self.production:

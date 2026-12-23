@@ -239,6 +239,9 @@ def legacy_id(gid):
 
 def available_output(output, p):
     gid, shots = p['id'], p['shots']
+    if p.get('attemptId'):
+        # A later version is stored under its own job ID and never touches earlier exports.
+        return output_paths(output, gid, shots)[0].name
     result = None
     for candidate in dict.fromkeys((gid, legacy_id(gid))):
         original, clips = output_paths(output, candidate, shots)
@@ -603,6 +606,11 @@ class Ledger:
             return [dict(row) for row in db.execute(sql, args)]
 
     @staticmethod
+    def attempts_table(db):
+        db.execute('''CREATE TABLE IF NOT EXISTS studio_attempts(
+               logical_gid TEXT,attempt_gid TEXT PRIMARY KEY,ordinal INTEGER,UNIQUE(logical_gid,ordinal))''')
+
+    @staticmethod
     def attempts(db):
         """Map a logical group to its most recent user-requested attempt."""
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_attempts'").fetchone():
@@ -630,17 +638,29 @@ class Ledger:
 
     def claim(self, p, price, manifest=None, *, connection=None):
         from contextlib import nullcontext
+        gid = p.get('attemptId', p['id'])
         try:
             with self.connect() if connection is None else nullcontext(connection) as db:
+                if gid != p['id']:
+                    # A new version. The film before it must still be the settled one the user saw.
+                    self.attempts_table(db)
+                    ordinal = int(gid.removeprefix(p['id']+'-R'))
+                    before = self.attempts(db).get(p['id'], p['id'])
+                    row = db.execute('SELECT job,result,stage,plan FROM jobs JOIN studio_review USING(gid) WHERE gid=?',
+                                     (before,)).fetchone()
+                    require(row and episode_run.settled(row, row['stage'], json.loads(row['plan']))
+                            and int(before.partition('-R')[2] or 0) < ordinal,
+                            '이전 영상의 기록이 바뀌었습니다. 비용을 다시 확인하세요.')
+                    db.execute('INSERT INTO studio_attempts VALUES (?,?,?)', (p['id'], gid, ordinal))
                 cursor = db.execute("""INSERT INTO jobs
                     SELECT ?,?,?,?,NULL,NULL,? WHERE NOT EXISTS (SELECT gid FROM jobs WHERE gid=?)""",
-                    (p['id'], p['fingerprint'], json.dumps(p['shots']), price, time.time_ns(), legacy_id(p['id'])))
+                    (gid, p['fingerprint'], json.dumps(p['shots']), price, time.time_ns(), legacy_id(gid)))
                 require(cursor.rowcount == 1, '이미 제출 기록이 있는 묶음입니다. 진행 내역을 확인하세요.')
                 if manifest is not None:
                     db.execute('INSERT INTO studio_review(gid,plan,stage,note) VALUES (?,?,?,?)',
-                               (p['id'], json.dumps(manifest), '제출 중', ''))
+                               (gid, json.dumps(manifest), '제출 중', ''))
                 db.execute('INSERT INTO job_refs VALUES (?,?)',
-                           (p['id'], json.dumps(p.get('hashes', {}), sort_keys=True)))
+                           (gid, json.dumps(p.get('hashes', {}), sort_keys=True)))
         except sqlite3.IntegrityError:
             raise ValueError('이미 제출 기록이 있는 묶음입니다. 진행 내역을 확인하세요.') from None
 
@@ -785,7 +805,8 @@ class Production:
                 f"{gid} 영상 길이는 마지막 여유를 포함해 2~{p['limit']}초여야 합니다.")
         require(all(type(p[k]) is int and 0 < p[k] <= 9999 for k in ('scene', 'sequence'))
                 and gid == group_id(p, p['sequence'], production=production), '회차, 씬, 버전과 묶음 번호가 일치하지 않습니다.')
-        require(gid not in records and legacy_id(gid) not in records and gid not in earlier,
+        require(not episode_run.submitted(p, records) and (legacy_id(gid) == gid or legacy_id(gid) not in records)
+                and gid not in earlier,
                 f'{gid} 제출 기록이 있습니다. 진행 내역을 확인하세요.')
         p['original'] = available_output(self.output, p)
         model = video_settings(p['limit'])['model']
@@ -1016,7 +1037,7 @@ class Production:
         if production:
             self.collect_existing(ep, seconds_limit)
         records = self.ledger.rows()
-        existing, reused, blocked, notices = None, [], [], []
+        existing, blocked, notices = None, [], []
         if production:
             require(all(p['episode']==ep and p['id']==group_id(p,p['sequence']) for p in plans),
                     '같은 회차의 영상만 선택하세요.')
@@ -1043,7 +1064,6 @@ class Production:
                 blocked = [dict(id=p['id'],scene=p['scene'],reason='이전 제출 기록 확인 필요')
                            for p in plans if p['scene'] in blocked_scenes]
                 plans = [p for p in plans if p['scene'] not in blocked_scenes]
-            selected = [p['id'] for p in plans]
             # One scene with a changed cut plan or a missing master must not refuse the others.
             existing, fresh, refused = {}, [], None
             for number in dict.fromkeys(p['scene'] for p in plans):
@@ -1070,11 +1090,8 @@ class Production:
                                  reason='앞 영상이 검수에서 보류된 상태입니다. 참조로 쓸지 먼저 선택하세요.') for p in out]
                 fresh = [p for p in fresh if p not in out]
             plans = fresh
-            # Only report selected originals. An implicit continuity reference
-            # is outside this estimate and should not appear as an extra job.
-            reused = [gid for gid in selected if gid in existing]
             if not plans:
-                return dict(ticket=None,reused=reused,blocked=blocked,model=video_settings(seconds_limit)['model'],
+                return dict(ticket=None,reused=[],blocked=blocked,model=video_settings(seconds_limit)['model'],
                             total=0,referenceCost=0,videoCost=0,
                             reserve=0,lines=[],assets=[],limit=seconds_limit,output=str(self.output),**SETTINGS)
         with ExitStack() as stack:
@@ -1097,6 +1114,14 @@ class Production:
                 scene = 'S#' + str(p['scene'])
                 if scene not in scenes:
                     scenes[scene] = folder(hf, self.scope, scene, root) if root else None
+                    again = [q for q in plans if q['scene'] == p['scene'] and q.get('attemptId')]
+                    if again and scenes[scene]:
+                        # Another computer may already have used the next number.
+                        from studio_rescue import folder_jobs
+                        names = [r.get('name') or '' for r in folder_jobs(hf, self.scope, scenes[scene], p['model'])]
+                        for q in again:
+                            taken = [int(m[1]) for n in names if (m := re.fullmatch(re.escape(q['id'])+r'-R(\d+)', n.strip()))]
+                            q['attemptId'] = f"{q['id']}-R{max([int(q['attemptId'].rpartition('-R')[2]), *(n+1 for n in taken)]):02d}"
                 if p.get('previousId') in (existing or {}):
                     require(existing[p['previousId']]['manifest']['target']==scenes[scene],
                             f'{scene} 직전 영상과 힉스필드 씬 폴더가 일치하지 않습니다.')
@@ -1128,7 +1153,7 @@ class Production:
             ticket = (time.monotonic() + 900, plans, assets, total, {x['id']:x['cost'] for x in lines})
             self.tickets[token] = (*ticket,'production') if production else ticket
         return dict(ticket=token, total=total, assets=asset_rows, model=plans[0]['model'], project=title,
-                    reused=reused,blocked=blocked,notices=notices,
+                    reused=[],remade=[p['id'] for p in plans if p.get('attemptId')],blocked=blocked,notices=notices,
                     referenceCost=round(sum(x['cost'] for x in asset_rows),6),
                     videoCost=round(sum(x['cost'] for x in lines),6),
                     reserve=0 if production else reserve, output=str(self.output), lines=lines, limit=seconds_limit,
@@ -1162,7 +1187,8 @@ class Production:
             records = self.ledger.rows()
             if production and plans[0]['limit'] == 45:
                 episode_run.check_legacy_wan(self, plans, records)
-            require(not any(p['id'] in records or legacy_id(p['id']) in records for p in plans), '이미 제출한 묶음입니다.')
+            require(not any(episode_run.submitted(p, records) or legacy_id(p['id']) != p['id'] and legacy_id(p['id']) in records
+                            for p in plans), '이미 제출한 묶음입니다.')
             if self.recovery_policy:
                 require(not self.state['busy'], '이미 진행 중인 작업이 있습니다.')
                 check_disk(self.output)
@@ -1215,7 +1241,7 @@ class Production:
         check_disk(self.output)
         require(not self.state['busy'], '이미 진행 중인 작업이 있습니다.')
         self.active_run = args[0] if args and isinstance(args[0], ApprovedRun) else None
-        self.state.update(busy=True, runId=secrets.token_hex(12), control='continue', paused=False, cancelled=False, error='', current='', message='연결 중', completed=[], cost=0)
+        self.state.update(busy=True, runId=secrets.token_hex(12), control='continue', paused=False, cancelled=False, error='', current='', message='연결 중', completed=[], total=0, cost=0)
         def worker():
             try:
                 function(*args)
@@ -1291,6 +1317,7 @@ class Production:
         self.update(cost=receipt.spent, message='승인한 회차와 기존 제출 기록 확인 중')
         try:
             data = receipt.data
+            self.update(total=len(data['plans']) if data.get('phase') == 'production' else 0)
             if hasattr(self, 'gate'):
                 self.checkpoint()
             self.run_batch(data['plans'], data['assets'], data['cap'], receipt)

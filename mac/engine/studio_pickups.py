@@ -19,7 +19,7 @@ import tempfile
 import time
 
 import studio_media as media
-from studio_episode_run import wan_master
+from studio_episode_run import next_ordinal, same_cuts, wan_master
 from studio_pipeline import estimate, submit, video_settings
 from studio_rescue import label_new
 from studio_production import Rejected, check_disk, folder, project, require, upload, wait_result
@@ -55,19 +55,16 @@ def _sources(runner, ep, limit=30):
         return {}
     model = video_settings(limit)['model']
     root = runner.output.resolve()
-    out = {}
+    out, newest = {}, {}
     with runner.ledger.connect() as db:
         if not _table(db, 'studio_review'):
             return out
-        latest = runner.ledger.attempts(db)
-        aliases = {attempt:gid for gid,attempt in latest.items()}
+        logical = dict(db.execute('SELECT attempt_gid,logical_gid FROM studio_attempts')) if _table(db,'studio_attempts') else {}
         rows = db.execute("""SELECT j.gid,j.job,j.result,j.shots,r.plan FROM jobs j
                              JOIN studio_review r USING(gid) WHERE j.gid LIKE ? AND j.job IS NOT NULL
                              ORDER BY j.gid""", (f'E{ep}-S%-{limit}s-G%',))
         for row in rows:
-            if row['gid'] in latest:
-                continue
-            gid, job = aliases.get(row['gid'],row['gid']), row['job']
+            gid, job = logical.get(row['gid'],row['gid']), row['job']
             match = GROUP.fullmatch(gid)
             if not (match and match[1] == ep and match[3].endswith(f'{limit}s') and JOB.fullmatch(job)):
                 continue
@@ -101,16 +98,28 @@ def _sources(runner, ep, limit=30):
             if not (path.is_file() and not path.is_symlink() and path.suffix.lower() == '.mp4'
                     and path.resolve().is_relative_to(root)):
                 continue
-            out[gid] = dict(id=gid, job=job, scene=scene, group=group, plan=plan, limit=limit, legacy=legacy,
-                            path=path.resolve(), sha=result.get('sha256') or checked.get('sha'), film=gid, version=1)
-    # The same scene made again. It keeps the plan of its first version, so shot numbers match.
+            # Rows come in version order: the original, then R01 (second version), R02 and so on.
+            # The first one with a file is the film. Later ones are its versions.
+            first = out.get(gid)
+            version = int(row['gid'].partition('-R')[2] or 0)+1 if first else 1
+            made = dict(id=row['gid'] if first else gid, job=job, scene=scene, group=group, plan=plan, limit=limit, legacy=legacy,
+                        path=path.resolve(), sha=result.get('sha256') or checked.get('sha'), film=gid, version=version)
+            if first and (same_cuts(plan['shots'],first['plan']['shots']) or same_cuts(first['plan']['shots'],plan['shots'])):
+                made['grid'] = first['plan']['shots']   # Same footage plan: keep the first version's shot numbers.
+            out[made['id']] = made
+            newest.setdefault(gid,[]).append(made)
+    for gid,versions in newest.items():
+        out[gid]['newest'] = versions[-1]               # Whole-scene remakes start from the latest plan.
+    # The same scene made again exactly as submitted.
     for take in _pickups(runner,ep,limit):
         base = out.get(take['source'])
         path = root/'추가 샷'/f"{take['id']}_{take['job']}.mp4"
         if take['num']==0 and take['status']=='done' and base and not base['legacy'] and path.is_file():
+            number = int(take['id'].rpartition('-ALT')[2])
+            base = [v for v in newest[base['id']] if v['version']<number][-1]
             plan = base['plan'] if base['plan'].get('finalPrompt') else dict(base['plan'],prompt=take['prompt'])
-            out[take['id']] = dict(base,id=take['id'],job=take['job'],path=path.resolve(),sha=None,plan=plan,
-                                   version=int(take['id'].rpartition('-ALT')[2]))
+            out[take['id']] = {**{k:v for k,v in base.items() if k!='newest'},'id':take['id'],'job':take['job'],
+                               'path':path.resolve(),'sha':None,'plan':plan,'version':number}
     return out
 
 
@@ -274,14 +283,18 @@ def _align(edges, plan):
 def _shots(source):
     """One row per scripted shot. Extra cuts the model added stay inside the shot they belong to."""
     times, cuts = _timeline(source)
-    plan = _align([times[i] for i in cuts],source['plan']['shots'])
+    edges = [times[i] for i in cuts]
+    own = _align(edges,source['plan']['shots'])
+    plan = _align(edges,source['grid']) if source.get('grid') else own
     rows = []
-    for planned, left, right in zip(plan, cuts, cuts[1:]):
+    for planned, mine, left, right in zip(plan, own, cuts, cuts[1:]):
         start, end = round(times[left],6), round(times[right],6)
         if rows and rows[-1]['planNum']==planned['num']:
             rows[-1].update(end=end,seconds=round(end-rows[-1]['start'],6))
+            if mine['num'] not in rows[-1]['own']:
+                rows[-1]['own'].append(mine['num'])
         else:
-            rows.append(dict(num=len(rows)+1,planNum=planned['num'],start=start,end=end,seconds=round(end-start,6)))
+            rows.append(dict(num=len(rows)+1,planNum=planned['num'],start=start,end=end,seconds=round(end-start,6),own=[mine['num']]))
     return rows
 
 
@@ -429,11 +442,14 @@ def _action(original, num, length=None):
 def _prompt(source, shot, item, seconds, length, roles):
     plan = source['plan']
     original = plan.get('prompt','')
-    action = _action(original,shot['planNum'],length)
+    # Directions come from this version's own plan. Its shot numbers can differ from the shown ones.
+    own = shot.get('own') or [shot['planNum']]
+    here = '0*(?:'+'|'.join(map(str,own))+')'
+    action = '\n'.join(filter(None,(_action(original,n,length) for n in own)))
     note, custom = item.get('note',''), item.get('prompt','')
     acting = re.search(r'(?m)^SCENE TASK / ([^\n]+)',original) or re.search(r'(?m)^ACTING TASK\s*\n([^\n]+)',original)
     direction = [r.split(' — ',1)[-1] for r in original.splitlines()
-                 if re.match(rf"^P\d+ · SH0*{shot['planNum']} · ",r)]
+                 if re.match(rf"^P\d+ · SH{here} · ",r)]
     acting_text = '\n'.join(([acting[1]] if acting else []) + direction)
     acting_text = f'ACTING TASK\n{acting_text}\n\n' if acting_text else ''
     require(isinstance(note,str) and len(note)<=1000 and isinstance(custom,str) and len(custom)<=16000,
@@ -448,7 +464,7 @@ def _prompt(source, shot, item, seconds, length, roles):
     descriptions = dict(re.findall(r'(?m)^@(IMAGE\d+|AUDIO\d+)\s*=\s*([^\n]+)',original))
     max_images, max_audio = (50, 10) if source['limit']==45 else (20, 5)
     # Sheets of people who are not in this shot invite the model to add them.
-    rows = re.findall(rf"(?m)^P\d+ · SH0*{shot['planNum']} · ([^\n—]*)",original)
+    rows = re.findall(rf"(?m)^P\d+ · SH{here} · ([^\n—]*)",original)
     faces = set(plan.get('characterTags') or [])
     tags = {}
     images, audio = 0, 0
@@ -527,8 +543,9 @@ def _quote(runner, body):
         require(key not in seen, '같은 샷을 두 번 선택했습니다.')
         seen.add(key)
         if item['num']==0:
-            # The whole scene again, exactly as first submitted.
-            require(source['version']==1 and type(source['plan'].get('seconds')) is int, '이 영상은 전체를 다시 뽑을 수 없습니다.')
+            # The whole scene again, exactly as its latest version was submitted.
+            source = dict(source['newest'],id=source['id']) if source['version']==1 else source
+            require(item['id']==source['film'] and type(source['plan'].get('seconds')) is int, '이 영상은 전체를 다시 뽑을 수 없습니다.')
             ordered.append((source,dict(num=0,planNum=0),item,0,source['plan']['seconds'],[]))
             continue
         shots = _shots(source)
@@ -599,6 +616,7 @@ def _locked(runner, ep, limit):
 def _claim(runner, ep, line, source, amount):
     # Commit BEFORE calling generate_video. Ambiguous submissions stay locked.
     whole = not line['num']
+    version = next_ordinal(runner,line['id'])+1 if whole else 0
     base = line['id']+'-ALT' if whole else f"{line['id']}-SH{line['num']:02d}-ADD"
     try:
         with runner.ledger.connect() as db:
@@ -613,7 +631,7 @@ def _claim(runner, ep, line, source, amount):
                 db.execute(made.replace('UNIQUE(origin_job,num)','').rstrip(') \n').rstrip(',')+')')
                 db.execute('INSERT INTO studio_pickups SELECT * FROM studio_pickups_single ORDER BY rowid')
             count = db.execute('SELECT count(*) FROM studio_pickups WHERE source=? AND num=?',(line['id'],line['num'])).fetchone()[0]
-            pid = base + (str(count+2) if whole else str(count+1) if count else '')
+            pid = base + (str(version) if whole else str(count+1) if count else '')
             db.execute("""INSERT INTO studio_pickups(id,episode,source,origin_job,num,status,cost,prompt,start,end)
                             VALUES(?,?,?,?,?,'waiting',?,?,?,?)""",
                        (pid,ep,line['id'],source['job'],line['num'],amount,line['prompt'],line['start'],line['end']))
@@ -667,6 +685,7 @@ def _produce(runner,quote):
             runner.checkpoint()
             line = spec['line']
             source = sources[line['id']]
+            source = source if line['num'] else source['newest']
             require(minimum<=line['seconds']<=maximum, '모델의 지원 길이가 바뀌었습니다. 견적을 다시 확인하세요.')
             title = f"샷 {line['num']} 새 테이크" if line['num'] else f"S#{source['scene']} 전체 다시 뽑기"
             runner.update(current=line['id'],message=title+' · 준비 중')

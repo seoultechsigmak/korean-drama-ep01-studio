@@ -136,21 +136,53 @@ def binding(runner, row):
     return hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
 
 
+def _ordinal(name):
+    return int(name.partition('-R')[2] or 0)
+
+
+def submitted(p, records):
+    """The record of this very plan. A film made before it does not count."""
+    row = records.get(p['id'])
+    return row if row and _ordinal(row.get('storage_gid',p['id'])) >= _ordinal(p.get('attemptId',p['id'])) else None
+
+
+def settled(row, stage, plan):
+    """Only a film with a known outcome may be made again. Anything else could be paid twice."""
+    return bool(row['job'] and (row['result'] or stage == '씬 검수 보류' and plan.get('heldJob') == row['job']))
+
+
 def originals(runner, plans, records):
-    already, seen, new = {}, set(), []
+    """Every chosen film is made. Earlier films serve only as the clip before an unchosen one."""
+    already, chosen = {}, set()
     for p in plans:
         gid = p['id']
-        _require(gid not in seen, '중복된 영상이 있습니다.')
-        seen.add(gid)
-        if gid in records:
-            already[gid] = source(runner, records[gid], p)
-        else:
-            new.append(p)
-    for p in new:
+        _require(gid not in chosen, '중복된 영상이 있습니다.')
+        chosen.add(gid)
+        p.pop('attemptId', None)                    # Never trust the browser with a version number.
+        row = records.get(gid)
+        if row:
+            saved = runner.ledger.execute('SELECT plan,stage FROM studio_review WHERE gid=?', (row.get('storage_gid',gid),))
+            _require(len(saved) == 1 and settled(row, saved[0]['stage'], json.loads(saved[0]['plan'])),
+                     f'{gid} 이전 제출 결과를 먼저 확인하세요. 중복 결제를 막기 위해 중단했습니다.')
+            p['attemptId'] = f'{gid}-R{next_ordinal(runner, gid):02d}'
+    for p in plans:
         prev = p.get('previousId')
-        if prev and prev in records and prev not in already:
+        if prev and prev in records and prev not in chosen and prev not in already:
             already[prev] = source(runner, records[prev])
-    return already, new
+    return already, plans
+
+
+def next_ordinal(runner, gid):
+    """R01 is the second version. Whole-scene remakes (ALT2, ALT3) share the same count."""
+    last = 0
+    with runner.ledger.connect() as db:
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'studio_attempts' in tables:
+            last = db.execute('SELECT coalesce(max(ordinal),0) FROM studio_attempts WHERE logical_gid=?', (gid,)).fetchone()[0]
+        if 'studio_pickups' in tables:
+            for (pid,) in db.execute('SELECT id FROM studio_pickups WHERE source=? AND num=0', (gid,)):
+                last = max(last, int(pid.rpartition('-ALT')[2])-1)
+    return last+1
 
 
 def collect(batch, p, job, tmp):

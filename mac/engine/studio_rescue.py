@@ -349,8 +349,7 @@ def _claim(runner,entry,cost,ordinal,existing_job=None):
     gid = info['id']
     with runner.ledger.connect() as db:
         db.execute('BEGIN IMMEDIATE')
-        db.execute('''CREATE TABLE IF NOT EXISTS studio_attempts(
-               logical_gid TEXT,attempt_gid TEXT PRIMARY KEY,ordinal INTEGER,UNIQUE(logical_gid,ordinal))''')
+        runner.ledger.attempts_table(db)
         last = db.execute('''SELECT ordinal,attempt_gid FROM studio_attempts
                              WHERE logical_gid=? ORDER BY ordinal DESC LIMIT 1''',(gid,)).fetchone()
         _check((last['attempt_gid'] if last else gid)==info['attemptId'])
