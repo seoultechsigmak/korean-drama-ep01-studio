@@ -172,3 +172,7 @@
     #studio-library .library-grid { gap: 8px; }
     #studio-library .library-group:has(audio) .library-grid { grid-template-columns: minmax(0, 1fr); }
 }
+#studio-library .library-mac { margin-bottom: 18px; }
+#studio-library .library-mac summary { cursor: pointer; font-weight: 700; }
+#studio-library .library-mac p { margin-block: 8px; font-size: 14px; overflow-wrap: anywhere; }
+#studio-library #library-mac-text { padding: 12px; background: #f1f5f3; }

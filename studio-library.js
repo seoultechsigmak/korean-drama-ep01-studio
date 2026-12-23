@@ -16,6 +16,12 @@
                 </button>
             </div>
             <div class="library-content">
+                <details class="library-mac">
+                    <summary>Mac에 제작실 설치</summary>
+                    <p>영상을 만들 Mac의 Codex에 아래 글을 붙여 넣으세요. 제작실을 내려받아 설치하고 열어 줍니다. 로그인과 힉스필드 연결은 직접 허용해야 합니다.</p>
+                    <p id="library-mac-text">https://seoultechsigmak.github.io/korean-drama-ep01-studio/mac/codex.md 를 읽고 순서대로 이 Mac에 국제교류처 제작실을 설치하고 열어 줘. 프로그램을 설치하기 전에 나에게 물어보고, 영상 생성이나 크레딧 사용은 하지 마.</p>
+                    <button type="button" id="library-mac-copy">복사</button> <a href="mac/codex.md" target="_blank" rel="noopener">설치 안내 보기</a>
+                </details>
                 <div class="library-toolbar">
                     <div class="library-kinds" role="group" aria-label="파일 종류">
                         <button type="button" data-library-kind="all" aria-pressed="true">전체</button>
@@ -219,6 +225,8 @@
 
         opener.setAttribute("aria-haspopup", "dialog");
         opener.addEventListener("click", open);
+        dialog.querySelector("#library-mac-copy").addEventListener("click", (event) =>
+            window.copy(dialog.querySelector("#library-mac-text").textContent, event.currentTarget));
         dialog.querySelector(".library-close").addEventListener("click", () => {
             pausePlayers();
             dialog.close();
