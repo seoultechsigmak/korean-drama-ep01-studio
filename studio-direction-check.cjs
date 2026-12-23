@@ -6,7 +6,7 @@ const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const model=JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 for(const name of ['score-21','score-22','previs-plan','prompt-finish','episodes','motion','episode-builder',
   'reference-library','cast-catalog','cast','shot-plan','legacy-groups','performance','direction','variants','assets','locations','previs-player',
-  'legacy-stage','episode3-previs','stage-text','stage-board','staging'])require('./studio-'+name+'.js');
+  'legacy-stage','episode3-previs','stage-text','stage-board','direction-en','final-prompt','staging'])require('./studio-'+name+'.js');
 const assets={characters:{},voices:{},locations:{}};
 for (const r of StudioReferenceLibrary) {
   if (r.character) assets[r.kind==='image'?'characters':'voices'][r.character]=r;
@@ -120,7 +120,7 @@ function compare(k,limit,layout) {
       const row=block.split('\n').find(l=>l.startsWith('P'+pad(j+1)+' · '));
       assert.ok(row.includes('caller on the phone display')&&!row.includes('mouths at rest'),id+' caller');
     });
-    assert.equal(p.refs.filter(r=>r.role==='video').length,Number(continues),id+' previous film');
+    assert.equal(p.refs.filter(r=>r.role==='video').length,Number(continues&&p.previousLinked!==false),id+' previous film');
     assert.equal(p.refs.filter(r=>r.board).length,p.sequence,id+' continuity boards');
     if(continues) {
       const images=x=>x.refs.filter(r=>r.role==='image').map(r=>r.assetKey);
@@ -128,7 +128,7 @@ function compare(k,limit,layout) {
       assert.ok(images(previous).every(key=>carried.has(key)),id+' missing earlier image');
     }
   });
-  if(layout==='groups'&&k==='2-1')assert.equal(after.reduce((n,p)=>n+p.previsAudit.checkpoints,0),112,label);
+  if(layout==='groups'&&k==='2-1')assert.equal(after.reduce((n,p)=>n+p.previsAudit.checkpoints,0),106,label);
   return after;
 }
 

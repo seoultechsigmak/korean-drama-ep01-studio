@@ -26,7 +26,7 @@ require('./studio-legacy-groups.js');
 require('./studio-variants.js');
 // The desk always uses Muse 30s. Keep 2-1 on its submitted front layout.
 let groupCount = 0, shotCount = 0;
-for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':98, '2-2':106, '2-3':62})) {
+for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':97, '2-2':106, '2-3':62})) {
   const data = episodes[key];
   const groups = (key==='2-1'?StudioVariants.frontGroups:StudioVariants.groups)(data,key,30,2);
   const episode = {...data,team_prompt_groups:groups};
@@ -60,7 +60,7 @@ for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':98, '2-
   shotCount += count;
 }
 assert.equal(groupCount, 86);
-assert.equal(shotCount, 471);
+assert.equal(shotCount, 470);
 
 const legacy = episodes['1-1'];
 const original = StudioShotPlan.build(legacy, '1-1', legacy.team_prompt_groups[0]);
@@ -135,9 +135,9 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     }
     const approved = StudioVariants.plans(data,episode,old,old,g=>g);
     if(episode==='2-1'){
-      assert.equal(approved.flatMap(p=>p.shots).length,98);
-      assert.equal(previousJobs.flatMap(p=>p.shots).length,limit===30?98:97);
-      assert.equal(jobs.flatMap(p=>p.shots).length,99);
+      assert.equal(approved.flatMap(p=>p.shots).length,97);
+      assert.equal(previousJobs.flatMap(p=>p.shots).length,limit===30?97:96);
+      assert.equal(jobs.flatMap(p=>p.shots).length,limit===30?99:98);
     }
     assert.deepEqual(old.flatMap(g=>g.shot_ids),groups.flatMap(g=>g.shot_ids));
     assert.deepEqual(old.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]),
@@ -219,7 +219,7 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
   }
 }
 // These totals compare the alternate layouts for migration, independent of the active desk above.
-assert.deepEqual(stats[45],{groups:57, shots:470, linked:26});
+assert.deepEqual(stats[45],{groups:57, shots:469, linked:26});
 assert.deepEqual(stats[30],{groups:87, shots:472, linked:56});
 const durations = (ep,limit,scene,api=StudioVariants.groups) => api(episodes[ep],ep,limit)
   .filter(g=>g.scene_id.endsWith('-S'+scene)).map(g=>g.generation_seconds);

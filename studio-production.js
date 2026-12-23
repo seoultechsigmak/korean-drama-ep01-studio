@@ -99,7 +99,7 @@
     return resolved.get(g);
   }
   let session;
-  let supportsWan=false;
+  let supportsWan=false,supportsRescue=false;
   async function post(action, data = {}, file) {
     if (!connected) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
@@ -109,6 +109,7 @@
       if (info.workflow!=='studio-7')throw Error('이 컴퓨터의 제작 서버를 업데이트하세요.');
       if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.directionPolicy !== 'direction-v2' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
       supportsWan=Array.isArray(info.productionLimits)&&info.productionLimits.includes(45);
+      supportsRescue=info.rescuePolicy==='rescue-v1';
       session = info.token;
     }
     if(!supportsWan&&(data.seconds===45||action.startsWith('pickup')&&data.limit===45))
@@ -127,6 +128,7 @@
     }
     if (response.status === 403) {
       session = null;
+      resetRescue();
       throw Error('연결이 갱신되었습니다. 진행 내역을 확인하세요.');
     }
 
@@ -134,6 +136,42 @@
     const result = await response.json();
     if (!response.ok) throw Error(result.error || '요청을 확인하세요.');
     return result;
+  }
+
+  // Changed wording lives on the server. This browser keeps a copy for when the server is closed.
+  const unsentKey='production-edits-unsent';
+  const unsent=new Set((()=>{try{return JSON.parse(localStorage.getItem(unsentKey))||[]}catch{return []}})());
+  let editTimer,editsLoaded=false;
+  function keepEdit(key){
+    unsent.add(key);
+    try{localStorage.setItem(unsentKey,JSON.stringify([...unsent]))}catch{}
+    clearTimeout(editTimer);
+    editTimer=setTimeout(()=>void syncEdits(),1200);
+  }
+  async function syncEdits(){
+    // Send what changed here first, then take the server's wording for everything else.
+    const keys=[...unsent],changes={};
+    if(!editsLoaded)try{
+      for(const k of Object.keys(localStorage))if(/^production-edit(-v2)?:E/.test(k)&&!keys.includes(k))changes[k]=null;
+    }catch{}
+    const local=Object.keys(changes);
+    for(const k of local)delete changes[k];
+    for(const k of keys)changes[k]=edits.get(k)??(()=>{try{return localStorage.getItem(k)}catch{return null}})();
+    const known=(await post('edits',{changes})).edits||{};
+    for(const k of keys)if((edits.get(k)??null)===changes[k]||!edits.has(k))unsent.delete(k);
+    try{localStorage.setItem(unsentKey,JSON.stringify([...unsent]))}catch{}
+    if(editsLoaded)return;
+    editsLoaded=true;
+    // Wording saved before the server kept it.
+    const older=local.filter(k=>!Object.hasOwn(known,k));
+    for(const [k,text] of Object.entries(known)){
+      if(unsent.has(k))continue;
+      if(text===null){edits.delete(k);try{localStorage.removeItem(k)}catch{}}
+      else{edits.set(k,text);try{localStorage.setItem(k,text)}catch{}}
+    }
+    resolved=new WeakMap();
+    if(older.length){older.forEach(k=>unsent.add(k));await syncEdits();}
+    return Object.keys(known).length>0;
   }
 
   let dialog, polling;
@@ -163,6 +201,7 @@
       note.textContent = '힉스필드 연결을 확인 중입니다. Mac의 선택 창에서 프로젝트와 저장 폴더를 지정하세요.';
       try {
         const r = await post('configure');
+        resetRescue();invalidate();void loadRescue();
         note.textContent = [r.workspace, r.project, r.output].join(' · ');
       } catch (err) { note.textContent = err.message; }
       finally { select.disabled = false; }
@@ -179,17 +218,145 @@
   const storedId=(id,limit)=>limit===45?id.replace(/-45s-G(\d+)$/,'-V2-45s-G$1'):id;
   const jobsFor=(v,legacy=false)=>{
     const ids=new Set(v.groups.map(g=>legacy?g.id:storedId(g.id,v.limit)));
-    return (state?.history||[]).filter(x=>x.job&&(legacy?
+    return (state?.history||[]).filter(x=>x.job&&(x.generated||x.result||x.stage==='씬 검수 보류')&&(legacy?
       x.id.startsWith('E'+v.episode+'-S')&&/-S\d+-45s-G\d+$/.test(x.id):ids.has(x.id)));
   };
   function openFilms(){if(view){$('search').value='';if(view.scope)$('navigation').querySelector('[data-scope=""]')?.click();view.setTab('films');}}
+  // Recovery belongs to one episode and one model. Never replay a paid request after an error.
+  const rescue=el('section');
+  rescue.id='studio-rescue';
+  rescue.setAttribute('aria-label','확인할 영상');
+  rescue.setAttribute('aria-live','polite');
+  rescue.hidden=true;
+  $('studio-status').after(rescue);
+  let rescueKey='',rescueVersion=0,rescueSignature='',rescuing=false,rescueChanging=false;
+  function resetRescue(){
+    ++rescueVersion;
+    rescue.hidden=true;
+    rescue.replaceChildren();
+    rescueKey=rescueSignature='';
+  }
+  async function loadRescue(force=false){
+    if(!supportsRescue||!view||!online()||submitting){resetRescue();return;}
+    const {episode,limit}=view,key=episode+'/'+limit;
+    if(key!==rescueKey){resetRescue();rescueKey=key;}
+    else if(!force)return;
+    if(rescuing)return;
+    const version=++rescueVersion;
+    try{
+      const {items}=await post('rescueList',{episode,limit});
+      if(version!==rescueVersion)return;
+      if(!Array.isArray(items))throw Error('제작 기록을 확인할 수 없습니다.');
+      // Keep failed scenes visible while other scenes render. Do not present
+      // a newly claimed job or an ordinary in-flight render as a failure.
+      const busy=!!state.busy;
+      const stages=new Map((state.history||[]).map(r=>[r.id,r.stage]));
+      const visible=busy?items.filter(item=>item.state==='rejected'||
+        stages.get(item.id)==='회수 대기'||stages.get(item.id)==='제출 확인 필요'||
+        (item.state==='unknown'&&item.id!==state.current)):items;
+      const signature=JSON.stringify([busy,visible]);
+      // Polling should not replace the candidate selection or a quote the user is reviewing.
+      if(signature===rescueSignature)return;
+      const rows=visible.map(item=>rescueRow(item,{episode,limit},key));
+      if(busy)for(const row of rows){
+        for(const control of row.querySelectorAll('button')){
+          control.disabled=true;
+          control.title='진행 중인 작업이 끝나면 사용할 수 있습니다.';
+        }
+      }
+      rescue.replaceChildren(...rows);
+      rescue.hidden=!rows.length;
+      rescueSignature=signature;
+    }catch(err){
+      if(version!==rescueVersion)return;
+      rescueSignature='';
+      rescue.replaceChildren(el('span',err.message),button('제작 기록 다시 확인',()=>loadRescue(true)));
+      rescue.hidden=false;
+    }
+  }
+  function rescueRow(item,scope,key){
+    const {id,scene,sequence,state:reason}=item;
+    const prefix='E'+scope.episode+'-S'+String(scene).padStart(2,'0')+(scope.limit===45?'-V2-45s':'-30s');
+    const labels={pending:'아직 받지 못한 영상',rejected:'생성 거절',unknown:'제출 결과 확인 필요'};
+    if(!labels[reason]||id!==prefix+'-G'+String(sequence).padStart(2,'0'))
+      throw Error('회차와 영상 모델을 다시 확인하세요.');
+    const row=el('div',undefined,'rescue-row'),actions=el('div',undefined,'rescue-actions');
+    const title='S#'+scene+' 영상 '+sequence;
+    row.setAttribute('role','group');
+    row.setAttribute('aria-label',title);
+    row.append(el('strong',title+' · '+labels[reason]));
+    if(item.message)row.append(el('span',item.message,'rescue-reason'));
+    row.append(actions);
+    const live=()=>rescueKey===key&&row.isConnected&&!state.busy&&!submitting;
+    function initial(message){
+      actions.replaceChildren();
+      if(message)actions.append(el('span',message));
+      const title={pending:'결제된 영상 가져오기',unknown:'후보 영상 찾기',rejected:'비용 확인'}[reason];
+      actions.append(button(title,()=>run(reason==='rejected'?'rescueQuote':'rescueCollect')));
+    }
+    function choose(candidates){
+      if(!candidates?.length){
+        initial('씬 폴더에 일치하는 영상이 없습니다.');
+        const check=el('input'),label=el('label'),again=button('비용 확인',()=>run('rescueQuote',{confirmedAbsent:true}));
+        check.type='checkbox';
+        label.append(check,' 힉스필드에서 이 영상이 없음을 직접 확인했습니다');
+        again.disabled=true;
+        check.onchange=()=>again.disabled=!check.checked;
+        actions.append(label,again);
+        return;
+      }
+      const select=el('select'),link=button('영상 연결',()=>run('rescueLink',{job:select.value}));
+      select.setAttribute('aria-label',title+' 후보 영상');
+      select.add(new Option('영상 선택',''));
+      for(const c of candidates)select.add(new Option(c.label||c.job,c.job));
+      link.disabled=true;
+      select.onchange=()=>link.disabled=!select.value;
+      actions.replaceChildren(select,link,button('다시 찾기',()=>run('rescueCollect')));
+    }
+    async function run(action,extra={}){
+      if(rescuing||!live())return;
+      const changes=action!=='rescueQuote'&&!(reason==='unknown'&&action==='rescueCollect');
+      rescuing=true;rescueChanging=changes;
+      ++rescueVersion;
+      rescue.inert=true;
+      actions.replaceChildren(el('span',action==='rescueStart'?'새 작업을 등록 중…':'확인 중…'));
+      if(changes)invalidate();
+      try{
+        const result=await post(action,{...scope,id,...extra});
+        if(!live())return;
+        if(action==='rescueQuote'){
+          const {ticket,total}=result;
+          if(!ticket||!Number.isFinite(total)||total<0)throw Error('예상 비용을 확인하지 못했습니다.');
+          const start=button('새로 제작',event=>{
+            if(event.isTrusted&&start.isConnected)
+              run('rescueStart',{ticket,approved:true,creditLimit:total});
+          },'primary');
+          actions.replaceChildren(el('strong',money(total)),start);
+          setTimeout(()=>{if(start.isConnected)initial('견적 만료');},13*60000);
+        }else if(!changes)choose(result.candidates);
+        else initial(result.message||'제작 기록 확인 중…');
+      }catch(err){
+        if(live())initial(err.message);
+      }finally{
+        rescuing=false;rescueChanging=false;
+        rescue.inert=false;
+        if(changes){
+          invalidate();
+          if(reading)void loadRescue(true);
+          else await refresh();
+        }else if(key!==rescueKey)void loadRescue(true);
+      }
+    }
+    initial();
+    return row;
+  }
   function progress(){
     const host=$('studio-status');
     host.replaceChildren();
     if(!view)return;
     if(!online()){
       host.hidden=false;
-      host.append(el('span',connected?'제작 서버 연결 확인 필요':'제작 서버를 이 컴퓨터에서 열어 주세요.'),button('다시 연결',refresh));
+      host.append(el('span',connected?'제작 서버 연결 확인 필요':'바탕화면의 ‘제작실 열기’를 눌러 주세요.'),button('다시 연결',refresh));
       return;
     }
     const ep=view.episode,items=jobsFor(view),busy=state.busy;
@@ -204,8 +371,8 @@
     const status=el('div',undefined,'work-state');
     const tools=el('div',undefined,'work-tools');
     const mode=state.control;
-    const current=String(state.current||'').replace(/^E(.+)-S0?(\d+)(?:-V2)?-(30|45)s-G0?(\d+)(?:-SH0?(\d+)-ADD)?$/,(_,e,s,l,g,sh)=>e+'화 · '+l+'초 · S#'+s+' 영상 '+g+(sh?' · 추가 샷 '+sh:''));
-    const count=items.filter(x=>x.result||x.stage?.includes('보류')||x.generated).length;
+    const current=String(state.current||'').replace(/^E(.+)-S0?(\d+)(?:-V2)?-(30|45)s-G0?(\d+)(?:-SH0?(\d+)-ADD\d*)?$/,(_,e,s,l,g,sh)=>e+'화 · '+l+'초 · S#'+s+' 영상 '+g+(sh?' · 추가 샷 '+sh:''));
+    const count=items.length;
     const text=busy ? (mode==='cancel'?'남은 작업 취소 중':mode==='pause'?(state.paused?'일시정지됨':'다음 생성 전 일시정지'):'제작 중')
       :state.cancelled?'남은 작업 취소됨':state.error?'작업 확인 필요':count===total&&total?'제작 완료':count?'제작된 영상':'';
     if(!text&&!legacy){host.hidden=true;return;}
@@ -239,6 +406,12 @@
       if(!connected)throw Error();
       state=await post('status');
       service=true;
+      if(!editsLoaded&&await syncEdits().catch(()=>false)&&view){
+        for(const g of view.groups){
+          const area=[...document.querySelectorAll('#prompt-list .prompt-card')].find(c=>c.dataset.prompt===g.id)?.querySelector('.prompt-text');
+          if(area&&document.activeElement!==area)area.value=edited(g).text;
+        }
+      }
       if(!old||was!==state.busy)invalidate();
       if(view?.tab==='films')window.StudioFilms.refresh(state);
     }catch(err){
@@ -248,6 +421,7 @@
       reading=false;
       $('studio-status').hidden=false;
       progress();
+      void loadRescue(true);
       poll=setTimeout(refresh,state?.busy?3500:15000);
     }
   }
@@ -262,16 +436,19 @@
   }
   function clear(){
     ++seq;clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;view=null;
+    resetRescue();
     hero().disabled=true;$('desk-assets').replaceChildren();$('desk-estimate').replaceChildren();
+    $('desk-checks')?.replaceChildren();
     $('desk-options').hidden=true;$('studio-status').replaceChildren();
   }
   function invalidate(delay=550,reuse=null){
     clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;hero().disabled=true;
     const id=++seq;
     if(!view||view.tab==='films')return;
+    if(rescueChanging){$('desk-estimate').textContent='제작 기록 확인 중…';return;}
     if(submitting){$('desk-estimate').textContent='승인한 작업을 등록 중입니다…';return;}
     const out=$('desk-estimate');
-    if(!reuse){$('desk-assets').replaceChildren();$('desk-options').hidden=true;$('desk-options').open=false;}
+    if(!reuse){$('desk-assets').replaceChildren();$('desk-checks')?.replaceChildren();$('desk-options').hidden=true;$('desk-options').open=false;}
     const label=!view.selected.size?'제작할 씬을 선택하세요':!online()?'제작 서버 연결 대기':state.busy?'작업이 끝나면 제작할 수 있어요':'예상 비용 확인 중…';
     out.textContent=label;
     if(!view.selected.size||!online()||state.busy)return;
@@ -292,7 +469,7 @@
         const body=plans.map(p=>[
           '## '+p.id+' · 설정 '+Math.ceil(p.duration)+'초',
           p.refs.map(r=>'- '+r.tag+' · '+(r.previous?p.previousId:r.label)).join('\n'),
-          '```text\n'+p.prompt.trimEnd()+'\n```'
+          '```text\n'+p.finalPrompt.trimEnd()+'\n```'
         ].join('\n\n')).join('\n\n');
         v.download(name+'.md','# '+name+' · 720p · 16:9 · 오디오 켬\n\n'+body+'\n','text/markdown;charset=utf-8');
       }catch(err){status.textContent=err.message;}
@@ -322,6 +499,38 @@
       if(final?.open)final.ontoggle();
     }
   }
+  function checkedScenes(plans){
+    const omitted=new Set(), issues=new Map(),warnings=new Map();
+    const add=(map,n,text)=>{
+      if(!map.has(n))map.set(n,new Set());
+      map.get(n).add(text);
+    };
+    for(const p of plans){
+      const a=p.previsAudit;
+      if(a?.passed===false||a?.errors?.length){
+        omitted.add(p.scene);
+        for(const e of a.errors?.length?a.errors:['프리비즈 검사를 통과하지 못했습니다.'])add(issues,p.scene,e);
+      }
+      for(const msg of a?.ownerWarnings||[])add(warnings,p.scene,msg);
+    }
+    let box=$('desk-checks');
+    if(!box){
+      box=el('div');box.id='desk-checks';box.setAttribute('aria-live','polite');
+      $('desk-estimate').before(box);
+    }
+    box.replaceChildren();
+    for(const [n,rows] of [...issues,...warnings]){
+      const blocked=rows===issues.get(n);
+      const details=el('details');
+      details.append(el('summary','S#'+n+(blocked?' 제작 제외':' 소품 위치 확인')+' · '+rows.size+'건'));
+      for(const row of rows)details.append(el('p',row));
+      details.open=blocked;
+      box.append(details);
+    }
+    return plans.filter(p=>!omitted.has(p.scene));
+  }
+  // Whether a clip that failed review may guide the next one. Off until the user turns it on.
+  let heldChoice=false;
   async function prepare(id,reuse){
     if(id!==seq||!view||![30,45].includes(view.limit))return;
     const v=view,out=$('desk-estimate'),config=$('desk-assets'),opts=$('desk-options');
@@ -336,6 +545,8 @@
         if(!valid())return;
         plans=StudioAssets.directions(v.data,StudioVariants.plans(v.data,v.episode,v.groups,selected(),edited));
         if(!plans.length)throw Error('선택한 씬에 제작할 영상이 없습니다.');
+        plans=checkedScenes(plans);
+        if(!plans.length){out.textContent='누락된 구도를 확인해 주세요.';return;}
         const problem=plans.find(p=>p.errors?.length);
         if(problem)throw Error('S#'+problem.scene+' '+problem.errors[0]);
         config.replaceChildren();
@@ -355,13 +566,36 @@
       const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
       const q=await post('prepare',{phase:'production',directionPolicy:'direction-v2',preflightPolicy:'preflight-v1',motionPolicy:'physical-action-v1',
         layout:v.previousLayout||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1',
-        reviewed:true,plans:submitted,seconds:v.limit,model:StudioVariants.model(v.limit),resolution:'720p',aspect_ratio:'16:9',generate_audio:true});
+        reviewed:true,useHeld:heldChoice,plans:submitted,seconds:v.limit,model:StudioVariants.model(v.limit),resolution:'720p',aspect_ratio:'16:9',generate_audio:true});
       if(!valid())return;
       if(!Array.isArray(q.reused)||!Array.isArray(q.lines)||q.limit!==v.limit||q.model!==StudioVariants.model(v.limit)||!Number.isFinite(q.total)||q.total<0||q.resolution!=='720p'||q.aspect_ratio!=='16:9'||q.model!==plans[0].model)throw Error('제작 서버를 최신 버전으로 업데이트하세요.');
-      if(v.limit===45){
-        const expected=new Set(plans.map(p=>storedId(p.id,45)));
-        for(const id of [...q.reused,...q.lines.map(l=>l.id)])if(!expected.delete(id))throw Error('Happy Wan 견적의 영상 목록이 변경되었습니다.');
-        if(expected.size)throw Error('Happy Wan 견적에 선택한 영상이 빠져 있습니다.');
+      const blocked=q.blocked??[];
+      if(!Array.isArray(blocked))throw Error('견적에 포함된 씬을 확인하세요.');
+      if(v.limit===45||blocked.length){
+        const expected=new Map(plans.map(p=>[storedId(p.id,v.limit),p.scene]));
+        for(const item of blocked)if(expected.get(item.id)!==item.scene||!expected.delete(item.id))throw Error('제외된 씬과 선택한 영상이 다릅니다.');
+        for(const id of [...q.reused,...q.lines.map(l=>l.id)])if(!expected.delete(id))throw Error('견적의 영상 목록이 변경되었습니다.');
+        if(expected.size)throw Error('견적에 선택한 영상이 빠져 있습니다.');
+      }
+      const omitted=[];
+      if(blocked.length){
+        const scenes=[...new Set(blocked.map(x=>'S#'+x.scene))];
+        const details=el('details');
+        details.append(el('summary',scenes.join(', ')+' 견적·제작 제외','prod-warn'));
+        for(const reason of new Set(blocked.map(x=>x.reason).filter(Boolean)))details.append(el('p',reason));
+        if(blocked.some(x=>x.held)){
+          const box=el('input'),label=el('label');
+          box.type='checkbox';box.checked=heldChoice;
+          box.onchange=()=>{heldChoice=box.checked;invalidate(1,{plans,assets});};
+          label.append(box,' 검수에서 보류된 앞 영상도 참조로 사용');
+          details.append(label);details.open=true;
+        }
+        omitted.push(details);
+        if(!q.lines.length){
+          out.replaceChildren(...omitted,el('span','새로 제작할 영상이 없습니다.'));
+          if(q.reused.length)out.append(button('영상 보기',openFilms));
+          return;
+        }
       }
       if(!q.lines.length&&q.reused.length===plans.length){out.replaceChildren(el('span','선택한 씬은 제작 완료'),button('영상 보기',openFilms));return;}
       if(!q.ticket||!q.lines.length)throw Error('비용을 다시 확인하세요.');
@@ -369,7 +603,8 @@
       subtotal.append(el('summary','예상 비용  '+money(q.total)),el('p','이미지·음성  '+money(q.referenceCost)),el('p','영상  '+money(q.videoCost)));
       if(q.reused.length)subtotal.append(el('p','기존 영상 '+q.reused.length+'개 재사용'));
       for(const a of q.assets||[])if(a.cost)subtotal.append(el('p',a.label+'  '+money(a.cost)));
-      out.replaceChildren(el('span','새 영상 '+q.lines.length+'개'),subtotal);
+      for(const note of q.notices??[])omitted.push(el('p',note,'prod-warn'));
+      out.replaceChildren(...omitted,el('span','새 영상 '+q.lines.length+'개'),subtotal);
       estimate={id,q,assets};
       hero().disabled=false;
       scheduled=setTimeout(()=>{if(valid())invalidate(10,{plans,assets})},13*60000);
@@ -381,10 +616,10 @@
     }finally{if(id===seq)clearInterval(quoteStage);}
   }
   async function startProduction(event){
-    if(!event.isTrusted||submitting||!estimate||estimate.id!==seq||!online()||state.busy||!view||view.tab==='films'||
+    if(!event.isTrusted||submitting||rescueChanging||!estimate||estimate.id!==seq||!online()||state.busy||!view||view.tab==='films'||
        estimate.q.limit!==view.limit||estimate.q.model!==StudioVariants.model(view.limit))return;
     const {q,assets,id}=estimate;
-    submitting=true;hero().disabled=true;estimate=null;clearTimeout(scheduled);
+    submitting=true;resetRescue();hero().disabled=true;estimate=null;clearTimeout(scheduled);
     assets.lock(true);
     $('desk-estimate').textContent='제작을 시작합니다…';
     try{
@@ -405,18 +640,19 @@
       if(!g)continue;
       const area=card.querySelector('.prompt-text'),section=area.closest('details'),tools=card.querySelector('.prompt-actions');
       const more=el('details'),key=revision(g);
-      const info=el('small',edits.has(key)?'이 브라우저에 저장됨':'');
+      const info=el('small',edits.has(key)?'저장됨':'');
       const reset=button('수정 취소',()=>{
         if(!confirm('직접 수정한 내용을 지우고 처음 문장으로 돌아갈까요?'))return;
         edits.delete(key);try{localStorage.removeItem(key)}catch{}
+        keepEdit(key);
         resolved=new WeakMap();area.value=edited(g).text;
         info.textContent='';invalidate();
       });
       const copy=tools.querySelector('[data-copy-prompt]');
       const download=tools.querySelector('[data-save-prompt]');
-      more.append(el('summary','더보기'),...(v.limit===45?[download]:[copy,download]),reset);
+      more.append(el('summary','더보기'),download,reset);
       tools.replaceChildren(button('프롬프트 수정',()=>{section.open=true;area.focus();}),more);
-      if(v.limit===45){
+      {
         copy.textContent='최종본 복사';
         tools.prepend(copy);
         const final=el('details'),preview=el('textarea',undefined,'prompt-text');
@@ -425,20 +661,21 @@
         final.ontoggle=()=>{
           if(!final.open)return;
           const plan=finalPlan(v.data,v.episode,v.groups,g);
-          preview.value=plan.errors.length?plan.errors.join('\n'):plan.prompt;
+          preview.value=plan.errors.length?plan.errors.join('\n'):plan.finalPrompt;
         };
         section.after(final);
         area.addEventListener('input',()=>{final.open=false});
         reset.addEventListener('click',()=>{final.open=false});
         section.ontoggle=()=>{if(section.open)final.open=false};
       }
-      section.querySelector('summary').textContent=v.limit===45?'편집용 원문':'프롬프트 보기';
+      section.querySelector('summary').textContent='편집용 원문';
       area.readOnly=false;
       area.oninput=()=>{
         edits.set(key,area.value);
         resolved=new WeakMap();
-        try{localStorage.setItem(key,area.value);info.textContent='이 브라우저에 저장됨';}
+        try{localStorage.setItem(key,area.value);info.textContent='저장됨';}
         catch{info.textContent='저장 공간이 부족합니다. 이 창을 닫지 마세요.';}
+        keepEdit(key);
         invalidate(1600);
       };
       section.append(info);
@@ -455,7 +692,7 @@
     const changed=v.data!==view?.data||v.groups!==view?.groups||(view?.tab==='films')!==(v.tab==='films');
     view=v;
     v.scenes=[...new Set(v.groups.map(g=>g.scene_id))];
-    if(!choices.has(v.data))choices.set(v.data,new Set(v.scenes));
+    if(!choices.has(v.data))choices.set(v.data,new Set());
     v.selected=choices.get(v.data);
     for(const b of document.querySelectorAll('.scene-check')){
       const id=b.dataset.scene;
@@ -474,6 +711,7 @@
     if(v.limit===45&&v.tab==='prompts')displayWan(v);
     if(changed)invalidate();
     if(state)progress();
+    void loadRescue();
   }
   async function init(intake,message){
     hero().onclick=startProduction;

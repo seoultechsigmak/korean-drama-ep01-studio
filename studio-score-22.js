@@ -297,7 +297,7 @@
         ['hold', '트랑', 'She lowers the pencil case and lifts her wallet into view.', { hand: { 필통: onDesk(3.44, 4.09), 지갑: '트랑' } }],
         ['hold', '트랑', 'She sets down the wallet and feels inside the bag. Pause at the empty space where the umbrella would be.', { hand: { 지갑: onDesk(3.28, 3.82) }, act: { 트랑: 'reach' }, look: { 트랑: -122 } }],
         ['hold', '트랑', 'She looks straight into the phone again and gives one playful wink.', { look: { 트랑: -90 }, act: { 트랑: 'wink' } }],
-        ['hold', '트랑', 'Keep the lens fixed on her farewell and small smile.'],
+        ['hold', '트랑', 'Keep the lens fixed on her as she says goodbye.'],
         ['hold', '트랑', 'Her finger reaches for Stop. Keep the selfie framing for the final reaction.', { act: { 트랑: 'reach' }, blackout: true }]
       ]
     }

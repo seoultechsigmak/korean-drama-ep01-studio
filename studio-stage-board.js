@@ -59,7 +59,7 @@
   const phaseNames = {pickup:'집기',grip:'잡기',release:'놓기',place:'배치',handoff:'인계',contact:'접촉',
     stop:'정지',open:'열기',close:'닫기',bite:'섭취',sip:'마심',store:'수납',point:'지목',fall:'낙하',
     embrace:'접촉',entry:'입장',gesture:'동작',load:'집기',lift:'들기',receive:'받기',support:'지지'};
-  function panels(scene, entries) {
+  function allPanels(scene, entries) {
     if (!scene || !entries?.length) throw Error('구도표에 필요한 씬과 컷을 확인하세요.');
     return entries.flatMap(({cut, start, end, index, from = 0, to = 1}) => {
       if (!cut?.camera || cut.sceneId !== scene.id || !Number.isInteger(index) || index < 1 ||
@@ -82,6 +82,24 @@
         return {cut:live, progress, label, stamp, phase};
       });
     });
+  }
+
+  // Four to eight frames: the start and end, hand-over moments first, then each new camera.
+  function panels(scene, entries) {
+    const all = allPanels(scene, entries), last = all.length - 1;
+    if (all.length <= 8) return all;
+    const held = /인계|접촉|낙하|집기|배치|받기/;
+    const rank = (f, i) => i === 0 || i === last ? 0 : f.phase === '인계' || f.phase === '낙하' ? 1 :
+      !f.cut.camera.held && (i === 0 || all[i-1].cut !== f.cut) ? 2 : held.test(f.phase) ? 3 : 4;
+    const order = all.map((f, i) => [rank(f, i), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const keep = new Set();
+    for (const level of [0, 1, 2, 3, 4]) {
+      const rows = order.filter(o => o[0] === level).map(o => o[1]), room = 8 - keep.size;
+      // Spread the choice over the whole clip when a level has more frames than places.
+      if (rows.length <= room) rows.forEach(i => keep.add(i));
+      else for (let n = 0; n < room; n++) keep.add(rows[Math.floor((n + .5) * rows.length / room)]);
+    }
+    return all.filter((_, i) => keep.has(i));
   }
 
   // Keep each frame at exactly 16:9 and leave all captions outside the picture.

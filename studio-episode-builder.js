@@ -584,7 +584,7 @@
       const direction=shot.item.conti.content+' '+(cut?.action||'');
       return {ms:shot.ticks*100,level:motion.classify(direction,lines.length>0,cut),
         locked:!!(cut?.joinPrevious || i && previsCuts.get(shots[i-1].item.id)?.joinNext),
-        held:shot.item.conti.same_camera,settled:!turn,turn,word:turn&&!shots[i-1].sentenceEnd,
+        breakBefore:maxSeconds===45&&!!cut?.breakBefore,held:shot.item.conti.same_camera,settled:!turn,turn,word:turn&&!shots[i-1].sentenceEnd,
         voices:lines.flatMap(line=>line.speakers)};
     });
     const batches = mode==='motion'

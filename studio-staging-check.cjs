@@ -6,7 +6,7 @@ const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const model=JSON.parse(html.split('id="studio-data">')[1].split('</script>')[0]);
 for(const name of ['score-21','score-22','previs-plan','prompt-finish','episodes','motion','episode-builder',
   'reference-library','cast-catalog','cast','shot-plan','legacy-groups','variants','assets','locations','previs-player',
-  'legacy-stage','episode3-previs','stage-text','stage-board','staging'])require('./studio-'+name+'.js');
+  'legacy-stage','episode3-previs','stage-text','stage-board','direction-en','final-prompt','staging'])require('./studio-'+name+'.js');
 const assets={characters:{},voices:{},locations:{}};
 for (const r of StudioReferenceLibrary) {
   if (r.character) assets[r.kind==='image'?'characters':'voices'][r.character]=r;

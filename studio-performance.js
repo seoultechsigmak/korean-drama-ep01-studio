@@ -192,18 +192,18 @@
       [
         'Hold the café daylight and table axis across all five seats. Keep voices clear above the room tone and trace each change of attention to one specific object.',
         {
-          1: 'Keep three occupied places and the two empty settings legible.',
+          1: 'Keep all five empty places at the table legible.',
           2: 'A light tap marks the tea meeting the wood. Keep the latte supported in the right hand.',
           3: 'Direct the fingertip at the latte still in the server’s hand.',
           4: 'Identify the drink while holding it steadily for the customer.',
           5: 'Keep the open right hand below the rim, ready to bear the weight.',
           6: 'Show the lower grip taking the load before the server’s fingers clear.',
-          7: 'Make the amber tea the clear target beside the green drink.',
+          7: 'Make the amber tea the clear target on the table.',
           8: 'Name the drink while it still rests on the table.',
           9: 'Let uncertainty shape the denial as the other customer notices the empty setting.',
           10: 'Point to self while the tea stays planted.',
           11: 'Keep the tea upright. Trang’s right grip takes the load before the server’s left hand lets go.',
-          12: 'Stagger the sips within the prescribed timing, each drink going to its owner.',
+          12: 'One small sip, then the cup returns to its place with a light tap.',
           13: 'Catch the distant detail before sipping. A soft tap on wood precedes the turn.',
           14: 'Give the tabletop watch and lower chair laptop separate readable silhouettes.',
           15: 'Keep the pointing line on the higher watch target through this question.',
@@ -497,12 +497,12 @@
       'Pick up the invitation already in progress. Let the two rims meet once and separate under control. 시우 watches the exchange. 트랑 is watching 시우.',
       '트랑 guides a viewer through the café photograph. Match every name to one face and keep the print steady under the pointing finger. Finish the address before reaching for the recording control.'
     ]],
-    '2-1': ['853c62e4', [16,13,16,16,2,14,9,16,14,14,13,4], [
+    '2-1': ['853c62e4', [16,13,13,16,5,14,9,16,14,14,13,4], [
       '나디아 tries to identify what 트랑 is unpacking. Follow the dropped case to its contents before the next question. When the watch is claimed, 아델 keeps one end of the strap supported until 나디아 grips the other end.',
       'Begin with the watch already in 나디아’s right hand. 아델 tests what belongs to whom by pointing from the hat to the bag and phone. Let the owners answer without moving the bag off the chair or lifting the phone off its stand.',
       'The server checks who ordered each drink. 아델 claims the latte. 나디아 rejects the tea and 트랑 claims it, redirecting the handoff. Let 아델 notice the watch across the café only after the drinks are settled.',
-      'Follow the questions from the unmarked laptop on the chair to the unattended belongings. 장홍 tries to reassure 트랑. 루카스 must get near enough to read the teacher’s label by the restroom before naming the owner.',
-      '김 선생님 comes out drying both hands and finds the students already looking that way. Let the greeting reach them past 루카스. The labelled laptop stays on the table throughout.',
+      'Start from 아델 spotting the watch, then follow the questions to the laptop on the chair and the other unattended belongings. 장홍 tries to reassure 트랑 before 아델 discovers one more laptop by the restroom.',
+      '루카스 must get near enough to read the teacher’s label by the restroom before naming the owner. 김 선생님 comes out drying both hands and finds the students already looking that way. Let the greeting reach them past 루카스. The labelled laptop stays on the table throughout.',
       '김 선생님 uses the first bite to help 루카스 put the taste into words. 트랑 tests the name of the gimbap and tries one piece. Separate speaking, biting and chewing so the line follows the completed bite.',
       '나디아 needs to return the book before 장홍 gets away. Follow the notice, call and secure handoff in that order. 장홍 acknowledges her with the book already in his hands. Hold the response on her empty hands and face.',
       '시우 uses the belongings as a quiet way into the students’ conversation. Allow the readers to answer without leaving their places. Keep the open workbook supported in both his hands until its owner answers.',

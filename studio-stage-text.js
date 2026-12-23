@@ -185,16 +185,76 @@
   const inFrame=p=>p && p.depth>=.24 && p.x>=0 && p.x<=1600 && p.y>=0 && p.y<=900;
   const isChange=o=>o.type!=='fixture' && Object.hasOwn(o,'fromHolderId') &&
     (o.fromHolderId||null)!==(o.holderId||null);
+  // Compare screenplay requirements with the actual start/end marks, including
+  // actions that never became events. These diagnostics stay out of model text.
+  function checkScript(c,fail){
+    const needs=c.scriptNeeds;
+    if(!needs)return;
+    const present=a=>a && (a.visible===true||a.fromVisible===true);
+    const placed=a=>present(a)&&[a.x,a.y].every(Number.isFinite);
+    const actor=id=>c.cast.find(a=>a.id===id&&placed(a));
+    const prop=name=>c.props.find(p=>placed(p)&&(p.label===name||(name==='문'&&p.kind==='door')));
+    const display=name=>name==='휴대폰'?'휴대전화':name;
+    for(const name of needs.people)if(!c.cast.some(a=>a.name===name&&placed(a)))
+      fail(name+' 인물 배치 누락 · 등장인물 줄에 이 인물이 있는지 확인하세요.');
+    for(const name of needs.props)if(!prop(name)&&!needs.actions.some(a=>a.prop===name))
+      fail(display(name)+' 소품 배치 누락'+(name==='문'?' · 이 장소 구도에는 문이 없습니다. 장소 제목이나 지문을 확인하세요.':''));
+    const used=new Set();
+    for(const action of needs.actions){
+      const {type,prop:name,from,to}=action;
+      const verb={handoff:'전달',drop:'낙하',pickup:'집기'}[type];
+      const title=(name?display(name)+' ':'')+verb;
+      const o=name&&prop(name);
+      if(!o){fail(title+' 대상 소품 누락');continue;}
+      if(used.has(o.id)){fail(title+' 전후 상태를 순서대로 확인할 수 없습니다. 같은 소품의 두 동작은 지문 두 줄로 나눠 쓰세요.');continue;}
+      used.add(o.id);
+      const a=actor(o.fromHolderId), b=actor(o.holderId);
+      const start=[o.fromX,o.fromY,o.fromZ].every(Number.isFinite)&&Object.hasOwn(o,'fromHolderId')&&o.fromVisible===true;
+      const end=[o.x,o.y,o.z].every(Number.isFinite)&&Object.hasOwn(o,'holderId')&&o.visible===true;
+      const giver=a&&(!from||a.name===from);
+      const receiver=b&&(!to||b.name===to);
+      if(!start || (type==='pickup' ? o.fromHolderId!==null :
+          type==='drop'&&!from ? o.fromHolderId!==null&&!a : !giver))
+        fail(title+' 시작 상태 누락'+(from?' · '+from+' 손':''));
+      if(!end || (type==='drop' ? o.holderId!==null : !receiver))
+        fail(title+' 도착 상태 누락'+(to?' · '+to+' 손':''));
+      if(type==='handoff'&&a&&a===b)fail(title+' 받는 사람 누락');
+      if(type==='drop'&&start&&end&&o.fromZ<=o.z)fail(title+' 전 높이와 도착 지점 확인 필요');
+    }
+  }
+
+  function checkNearest(c,s,t,note){
+    const marks=[];
+    for(const a of c.cast){
+      if(!active(a,t))continue;
+      const p=s.cast.get(a.id);
+      const point=s.view.project(p.x,p.y,1.15-.35*p.seat-.42*p.ground+p.bob);
+      if(inFrame(point))marks.push({a,point});
+    }
+    if(marks.length<2)return;
+    for(const o of c.props){
+      const owner=t===0?o.fromHolderId:o.holderId;
+      if(!owner||o.type==='fixture'||!active(o,t))continue;
+      const p=s.props.get(o.id), point=s.view.project(p.x,p.y,p.z);
+      if(!inFrame(point))continue;
+      const distance=m=>Math.hypot(m.point.x-point.x,m.point.y-point.y);
+      const near=marks.reduce((a,b)=>distance(a)<=distance(b)?a:b);
+      const own=marks.find(m=>m.a.id===owner);
+      if(own&&distance(near)+1<distance(own))
+        note(o.label+' 소유자는 '+own.a.name+' · 화면에서 가장 가까운 인물은 '+near.a.name);
+    }
+  }
   // Test the same 16:9 projection the player and the submitted JPEG use.
   // Centre tests do not establish freedom from occlusion. The final video
   // reviewer must still witness the hands and surfaces on both sides.
   function audit({scene,entries}, previous, adaptive=true){
-    const errors=[], notes=[];
+    const errors=[], notes=[], ownerWarnings=new Set();
     let checkpoints=0, transfers=0, samples=0;
     for(const entry of entries){
       const {cut:c,from=0,to=1,start,end}=entry;
       const label='C'+String(c.number).padStart(2,'0')+' · ';
       const fail=msg=>errors.push(label+msg);
+      checkScript(c,fail);
       if(!c.camera || ![start,end,c.camera.fov,c.camera.yaw,c.camera.pitch].every(Number.isFinite) ||
           !(c.camera.fov>0 && c.camera.fov<180 && end>start)) {
         fail('카메라 또는 시간 정보 누락');continue;
@@ -263,6 +323,7 @@
           if(!active(a,e.at))fail(a.name+'의 동작 시점에 인물이 없습니다.');
         }
       }
+      for(const t of [from,to])if(t===0||t===1)checkNearest(c,at(t),t,msg=>ownerWarnings.add(label+msg));
       for(let i=0;i<=20;i++){
         if(!moves.length && ![0,10,20].includes(i))continue;
         const t=from+(to-from)*i/20, s=at(t);
@@ -279,7 +340,7 @@
       previous=c;
     }
     return {version:'preflight-v1',checked:entries.length,checkpoints,transfers,samples,
-      errors:[...new Set(errors)],notes,passed:!errors.length};
+      errors:[...new Set(errors)],notes:[...notes,...ownerWarnings],ownerWarnings:[...ownerWarnings],passed:!errors.length};
   }
   function actionBeat(entry,version) {
     const {cut:c, index, from=0, to=1}=entry;

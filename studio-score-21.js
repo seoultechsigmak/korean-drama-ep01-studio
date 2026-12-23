@@ -106,7 +106,7 @@
         }],
         ['two', '나디아 트랑', 'Trang replaces the book by the bed end. Only when her hand clears does Nadia lift the animal pencil case beside it.', {
           directionKO:'트랑이 책을 제자리에 놓고 손을 뺀다. 나디아는 그 옆 동물 필통만 오른손으로 집는다.',
-          hand:{책:[3.38,2.65,.87],필통:N},hands:{필통:'right'},timings:{책:[.03,.35],필통:[.55,.9]},move:{나디아:[3.98,3.45,-118]},act:reach(N),look:{나디아:'필통',트랑:N},yaw:57,span:3.52,targetZ:1.2,
+          hand:{책:[3.38,2.65,.87],필통:N},hands:{필통:'right'},timings:{책:[.03,.35],필통:[.55,.9]},move:{나디아:[3.98,3.45,-118]},act:reach(N),look:{나디아:'필통',트랑:N},yaw:-62,lockYaw:true,span:3.52,targetZ:1.2,
           events:[beat('place','책',T,'right',.35,'Book rests flat before Trang withdraws.'),beat('pickup','필통',N,'right',.55,'Nadia lifts only the animal pencil case.')]
         }],
         hold('나디아 트랑', 'Nadia turns the already raised animal case toward Trang. The closed hard case remains on the desk.', {
@@ -120,13 +120,13 @@
           hand:{필통:[3.39,3.04,.87],안경케이스:[3.83,3.24,.02]},move:{나디아:[4.84,3.64,-113],트랑:[3.97,2.97,-58]},look:{트랑:'안경케이스',나디아:'안경케이스'},act:reach(T),
           timings:{필통:[.02,.21],나디아:[.23,.54],트랑:[.29,.45],안경케이스:[.47,.82]},paths:{안경케이스:[[.58,3.63,3.34,.87],[.62,3.69,3.31,.81],[.66,3.74,3.28,.61],[.70,3.78,3.26,.29],[.73,3.81,3.24,.02],[.76,3.82,3.24,.045]]},
           events:[beat('place','필통',N,'right',.21,'Pencil case rests beside the book.'),beat('contact','안경케이스',T,'left',.47,'The back of Trang’s hand nudges the closed case.'),beat('release','안경케이스',T,'left',.58,'The case clears the edge, falls freely and settles by Trang’s feet.')],
-          yaw:20,lockYaw:true,pitch:53,targetX:4.03,targetY:3.19,targetZ:.88,span:4.8,minSeconds:3.25,joinNext:true
+          yaw:-20,lockYaw:true,pitch:53,targetX:4.03,targetY:3.19,targetZ:.88,span:4.8,minSeconds:3.25,joinNext:true
         }],
-        ['insert', '안경케이스', 'Match the closed case at rest on the same floor mark. Trang bends, grips it with her left hand, then rises with it still shut.', {
+        hold('트랑 나디아', 'The closed case lies still at Trang’s feet. In the same shot Trang bends, grips it with her left hand, then rises with it still shut.', {
           directionKO:'바닥에 멎은 안경케이스에서 시작한다. 트랑이 몸을 숙여 왼손으로 쥐고 닫힌 채로 들어 올린다.',
-          ...take('안경케이스',T),hands:{안경케이스:'left'},act:{트랑:'bend'},timings:{안경케이스:[.36,.88]},look:{트랑:'안경케이스'},yaw:15,lockYaw:true,span:3.18,targetX:3.94,targetY:3.2,targetZ:.64,pitch:53,joinPrevious:true,
+          ...take('안경케이스',T),hands:{안경케이스:'left'},act:{트랑:'bend'},timings:{안경케이스:[.36,.88]},look:{트랑:'안경케이스',나디아:'안경케이스'},joinPrevious:true,
           events:[beat('pickup','안경케이스',T,'left',.36,'Left fingers close on the grounded case before it rises.')]
-        }],
+        }),
         ['two', '나디아 트랑', 'Nadia asks about the closed hard case resting in Trang’s left palm. Keep the lid shut throughout the question.', {
           directionKO:'나디아가 트랑의 왼손에 얹힌 물건을 보며 묻는다. 질문이 끝날 때까지 뚜껑은 닫혀 있다.',
           look:{나디아:'안경케이스',트랑:'안경케이스'},targetZ:1.32,yaw:51,span:3.24,joinPrevious:true
@@ -184,7 +184,7 @@
     },
     {
       setting: 'cafe', title: '카페',
-      layout: 'Long table, fixed seats from left: Zhang Hong, Trang, Nadia, Adele, Lucas. Service from the near aisle. Five cups total: three personal drinks, one latte and one amber tea. Far right: watch on wood, Trang’s unmarked laptop on chair. Far left: unmarked laptop and lone phone on separate tables. The restroom table stays out of focus until Adele turns there.',
+      layout: 'Long table, fixed seats from left: Zhang Hong, Trang, Nadia, Adele, Lucas. Service from the near aisle. The table starts empty. Two cups in the whole scene: one latte and one amber tea, both carried in by the server. Far right: watch on wood, Trang’s unmarked laptop on chair. Far left: unmarked laptop and lone phone on separate tables. The restroom table stays out of focus until Adele turns there.',
       cast: {
         장홍: seat(2.46, 3.68, 90), 트랑: seat(3.36, 2.72, 15), 나디아: seat(4.51, 2.72),
         아델: seat(5.66, 2.72, -15), 루카스: seat(6.56, 3.68, -90),
@@ -212,21 +212,19 @@
         ])
       ],
       props: {
-        라떼: ['cup', W, null, null, { color: '#bd8962', hand:'right', holderHeight:1.1 }], 홍차: ['cup', W, null, null, { color: '#903e2f', hand:'left', holderHeight:1.1 }], 음료: ['cup', 5.93, 3.85, .87, { color: '#548392' }],
-        장홍음료: ['cup', 3.16, 3.77, .87, { color: '#7e5645' }],
-        나디아음료: ['cup', 4.78, 3.55, .87, { color: '#78964f' }],
+        라떼: ['cup', W, null, null, { color: '#bd8962', hand:'right', holderHeight:1.1 }], 홍차: ['cup', W, null, null, { color: '#903e2f', hand:'left', holderHeight:1.1 }],
         시계: ['watch', 7.5, 1.02, .87], 트랑노트북: ['laptop', 8.5, .94, .53],
         노트북: ['laptop', 1.16, .95, .87], 휴대폰: ['phone', 3.44, .95, .87],
         선생님노트북: ['laptop', 8.65, 3.95, .87, { screen: '김 선생님' }],
         손수건: ['cloth', false, null, null, {color:'#eeeeea', width:.18, depth:.14, height:.025}],
       },
       beats: [
-        ['wide', '장홍 트랑 나디아 아델 루카스', 'Count five seated friends. Zhang Hong, Nadia and Lucas have brown, green and blue drinks. Trang and Adele have empty places. The server approaches with one tea and one latte.', {
-          directionKO:'왼쪽부터 장홍·트랑·나디아·아델·루카스가 앉는다. 장홍과 나디아, 루카스 앞에만 각자 음료가 있다. 직원이 두 잔을 들고 온다.',
+        ['wide', '장홍 트랑 나디아 아델 루카스', 'Count five seated friends at an empty table. The server approaches with one tea and one latte.', {
+          directionKO:'왼쪽부터 장홍·트랑·나디아·아델·루카스가 앉는다. 테이블 위에는 아무것도 없다. 직원이 두 잔을 들고 온다.',
           yaw:0,pitch:21,span:8.1,targetX:4.5,targetY:3.63,move:{직원:[3.56,4.93,126]},hands:{홍차:'left',라떼:'right'}
         }],
-        hold('직원', 'The server stops at the near edge, lowers the one amber tea with the left hand in front of Nadia and releases it beside her green drink. The right hand keeps the latte.', {
-          directionKO:'직원이 테이블 앞에 멈춘다. 왼손의 홍차만 나디아 앞 초록 음료 옆에 내려놓고 오른손의 라떼는 그대로 든다.',
+        hold('직원', 'The server stops at the near edge, lowers the one amber tea with the left hand in front of Nadia and releases it. The right hand keeps the latte.', {
+          directionKO:'직원이 테이블 앞에 멈춘다. 왼손의 홍차만 나디아 앞에 내려놓고 오른손의 라떼는 그대로 든다.',
           move:{직원:[4.54,4.49,179]},hand:{홍차:[4.34,3.78,.87]},timings:{직원:[.04,.49],라떼:[.04,.49],홍차:[.04,.85]},paths:{홍차:[[.49,4.3,4.12,1.18],[.75,4.34,3.78,.95]]},minSeconds:3,
           events:[beat('place','홍차',W,'left',.85,'Amber tea touches wood and the left fingers withdraw.')]
         }),
@@ -242,13 +240,13 @@
           hand:{라떼:A},hands:{라떼:'right'},paths:{라떼:[[.61,5.42,3.52,1.14]]},timings:{라떼:[.04,.91]},joinNext:true,act:reach(W),minSeconds:2.8,joinPrevious:true,
           events:[pass('라떼',W,'right',A,'right',.48,[5.42,3.52,1.14],'Adele grips the lower wall of the latte cup.'),beat('release','라떼',W,'right',.61,'Server releases only after Adele has a secure grip.')]
         }),
-        ['medium', N, 'Nadia indicates the amber tea beside her own green drink. The server returns to her end of the table empty-handed.', {
-          directionKO:'나디아가 초록 음료 옆 홍차를 가리킨다. 양손이 빈 직원이 나디아 쪽으로 돌아온다.',
+        ['medium', N, 'Nadia indicates the amber tea in front of her. The server returns to her end of the table empty-handed.', {
+          directionKO:'나디아가 자기 앞에 놓인 홍차를 가리킨다. 양손이 빈 직원이 나디아 쪽으로 돌아온다.',
           joinPrevious:true,joinNext:true,move:{직원:[4.51,4.48,178]},act:reach(N),look:{나디아:'홍차'},yaw:42,pitch:21,targetY:3.19,targetZ:1.07,span:3.53,
-          events:[beat('point','홍차',N,'right',.55,'Nadia points at the stationary amber tea, not her green cup.')]
+          events:[beat('point','홍차',N,'right',.55,'Nadia points at the stationary amber tea.')]
         }],
         ['two', '직원 나디아', 'The server identifies the amber tea without touching it. Nadia looks up.', {
-          joinPrevious:true,directionKO:'직원이 홍차라고 답한다. 나디아의 얼굴과 그대로 놓인 두 잔을 함께 잡는다.',yaw:57,pitch:19,span:4.26,targetZ:1.18
+          joinPrevious:true,directionKO:'직원이 홍차라고 답한다. 나디아의 얼굴과 그대로 놓인 홍차를 함께 잡는다.',yaw:57,pitch:19,span:4.26,targetZ:1.18
         }],
         ['two', '나디아 트랑', 'Nadia hesitates and tells the server the tea is not hers. Trang notices her empty place and the misplaced cup.', {
           directionKO:'나디아가 잠시 머뭇거리다 자기 홍차가 아니라고 말한다. 트랑이 비어 있는 자기 앞자리와 홍차를 번갈아 본다.',
@@ -259,19 +257,19 @@
           look:{트랑:W,나디아:T},act:{트랑:'gesture'},joinNext:true,
           events:[beat('point',null,T,'right',.49,'Trang points to herself to claim the tea.',{to:T})]
         }),
-        ['group', '트랑 직원 나디아', 'Follow the single amber tea continuously. The server lifts it from Nadia’s place with the left hand, steps toward Trang and offers it. Trang takes the lower half in her right hand before the server releases. Nadia’s green cup stays put.', {
+        ['group', '트랑 직원 나디아', 'Follow the single amber tea continuously. The server lifts it from Nadia’s place with the left hand, steps toward Trang and offers it. Trang takes the lower half in her right hand before the server releases.', {
           directionKO:'직원의 빈 왼손이 나디아 앞 홍차를 집어 든다. 트랑 앞으로 옮겨 내밀고 트랑 오른손이 잡은 뒤 직원이 놓는다. 한 잔의 이동 전부를 보여 준다.',
           hand:{홍차:T},hands:{홍차:'right'},move:{직원:[3.48,4.42,-169]},timings:{직원:[.29,.57],홍차:[.17,.94]},look:{트랑:W,나디아:T},yaw:63,lockYaw:true,pitch:34,targetX:3.93,targetY:3.59,targetZ:1.13,span:4.74,minSeconds:4,joinPrevious:true,
           paths:{홍차:[[.29,4.34,3.78,1.16],[.57,3.43,3.88,1.16],[.69,3.29,3.53,1.12],[.78,3.29,3.53,1.12]]},
           events:[beat('pickup','홍차',W,'left',.17,'Server takes the same tea from the table.'),pass('홍차',W,'left',T,'right',.69,[3.29,3.53,1.12],'Trang secures the base before thanking the server.'),beat('release','홍차',W,'left',.78,'Server opens the left hand and withdraws.')]
         }],
-        ['group', '트랑 나디아 아델 루카스 장홍', 'As the server exits, Trang sips her tea. Zhang Hong, Nadia and Lucas lift only their own drinks. Stagger their sips and returns to the table. Adele still holds the latte below her lips.', {
-          directionKO:'직원이 비킨 뒤 트랑이 홍차를 마신다. 장홍·나디아·루카스도 각자 한 모금씩 시차를 두고 마시고 네 잔을 내려놓는다. 아델은 라떼를 들고 있다.',
-          move:{직원:hidden(.4,5.48,-80)},timings:{직원:[0,.42],홍차:[.09,.61],장홍음료:[.22,.75],나디아음료:[.32,.85],음료:[.4,.93]},
-          hand:{홍차:[3.46,3.39,.87]},hands:{홍차:'right',음료:'right',장홍음료:'right',나디아음료:'left'},
-          paths:{홍차:[[.28,3.41,2.88,1.19],[.42,3.41,2.88,1.19]],장홍음료:[[.43,2.64,3.68,1.19],[.57,2.64,3.68,1.19]],나디아음료:[[.53,4.51,2.9,1.19],[.67,4.51,2.9,1.19]],음료:[[.61,6.38,3.68,1.19],[.75,6.38,3.68,1.19]]},
-          look:{장홍:90,트랑:15,나디아:0,루카스:-90},yaw:5,pitch:21,span:6.86,targetY:3.42,minSeconds:4.8,joinNext:true,
-          events:[beat('pickup','장홍음료',J,'right',.22,'Zhang Hong lifts his brown cup.'),beat('contact','홍차',T,'right',.28,'Trang sips from the tea just received.'),beat('pickup','나디아음료',N,'left',.32,'Nadia lifts her green cup.'),beat('pickup','음료',L,'right',.4,'Lucas lifts his blue cup.'),beat('place','홍차',T,'right',.61,'Tea rests at Trang’s place.'),beat('place','장홍음료',J,'right',.75,'Brown cup returns to wood.'),beat('place','나디아음료',N,'left',.85,'Green cup settles beside Nadia.'),beat('place','음료',L,'right',.93,'Blue cup settles beside Lucas.')]
+        ['group', '트랑 나디아 아델 루카스 장홍', 'As the server exits, Trang sips her tea once and sets it down. The other friends watch her. Adele still holds the latte below her lips.', {
+          directionKO:'직원이 비킨 뒤 트랑이 홍차를 마신다. 한 모금 마신 잔을 자기 앞에 내려놓는다. 다른 친구들은 트랑을 본다. 아델은 라떼를 들고 있다.',
+          move:{직원:hidden(.4,5.48,-80)},timings:{직원:[0,.42],홍차:[.09,.75]},
+          hand:{홍차:[3.46,3.39,.87]},hands:{홍차:'right'},
+          paths:{홍차:[[.28,3.41,2.88,1.19],[.5,3.41,2.88,1.19]]},
+          look:{장홍:T,트랑:15,나디아:T,루카스:T},yaw:5,pitch:21,span:6.86,targetY:3.42,minSeconds:3.6,joinNext:true,
+          events:[beat('contact','홍차',T,'right',.28,'Trang sips from the tea just received.'),beat('place','홍차',T,'right',.75,'Tea rests at Trang’s place.')]
         }],
         ['medium', A, 'Before sipping, Adele catches sight of another table. Follow the same latte down to the wood, fingers releasing before she turns away.', {
           directionKO:'아델이 입 가까이 올린 라떼를 멈춘다. 다른 테이블을 보고 같은 잔을 자기 앞에 내려놓은 뒤 손을 뗀다.',
@@ -280,7 +278,7 @@
         }],
         ['insert', '시계', 'Match Adele’s eyeline. The watch lies on the tabletop and an unmarked laptop rests lower on the adjacent chair seat. Show both support surfaces.', {
           directionKO:'아델의 시선을 받는다. 탁자 위 손목시계와 그 오른쪽 낮은 의자 위 무표기 노트북을 함께 잡는다.',
-          targetX:7.96,targetY:1.02,targetZ:.75,pitch:33,span:3.05,yaw:12
+          targetX:7.96,targetY:1.02,targetZ:.75,pitch:33,span:3.05,yaw:12,breakBefore:true
         }],
         ['two', '아델 트랑', 'Adele points first to the watch on wood. Trang follows the indicated line across the aisle.', {
           directionKO:'아델이 탁자 위 시계를 먼저 가리킨다. 트랑이 손끝 방향을 따라 본다.',
@@ -467,7 +465,7 @@
     },
     {
       setting: 'library', title: '열람실', axisYaw: 13,
-      layout: 'Keep the same reading room. After the shelf, Nadia, Trang and Siu sit left to right at the window. Their table has exactly four distinct books in order: navy, brick-red, teal Korean and black engineering. A bag flanks each end. The watch rests across the aisle at a separate desk.',
+      layout: 'Keep the same reading room. After the shelf, Nadia, Trang and Siu sit left to right at the window. The two readers bring the navy and brick-red books to the window table, where the teal Korean and black engineering books already lie. From then on the table has exactly four books in that order. A bag flanks each end. The watch rests across the aisle at a separate desk.',
       cast: { 나디아: [1.56, 3.47, -90], 트랑: [1.79, 1.86, -90], 시우: hidden(8.46, .81, -35) },
       set: [
         ['door', 8.53, .17], ['shelf', .7, 2.62, 0, 90, 3.66, .51, 2.08],
@@ -607,10 +605,10 @@
       beats: [
         ['wide', Y, 'Jun-young cuts diagonally through midfield from screen right toward the touchline. Hold the daylight and horizon.', {
           directionKO: '운동장 낮 전경. 미드필더 준영이 화면 오른쪽에서 터치라인 쪽으로 대각선으로 뛴다.',
-          move: { 준영: [2.46, 1.62, 45] }, act: { 준영: 'run' }, yaw: 126, lockYaw: true, span: 6 }],
+          move: { 준영: [2.46, 1.62, 45] }, act: { 준영: 'run' }, yaw: 140, lockYaw: true, span: 6 }],
         ['medium', L, 'Lucas watches the Korean students play to frame right. Keep the ball on the adjacent orange seat and the bottle one seat farther right.', {
           directionKO: '루카스가 벤치에 앉아 오른쪽 학생들의 경기를 지켜본다. 화면 왼쪽부터 루카스, 축구공, 물병이 연달아 보인다.',
-          look: { 루카스: -155 }, yaw: 190, lockYaw: true, span: 3.08, targetX: 4.7, targetZ: .9, pitch: 17 }],
+          look: { 루카스: -155 }, yaw: 168, lockYaw: true, span: 3.08, targetX: 4.7, targetZ: .9, pitch: 17 }],
         ['wide', '준영 루카스', 'Heading for the upright water bottle, Jun-young slows on the grass and recognizes Lucas before reaching for anything. Hold all three seat marks.', {
           directionKO: '물을 마시러 온 준영이 벤치 앞 잔디에서 걸음을 늦춘다. 물병에 손을 대기 전 루카스를 알아본다. 세 좌석의 위치를 유지한다.',
           move: { 준영: [3.75, 3.38, 51] }, look: { 루카스: -155 }, yaw: 140, lockYaw: true, span: 5.56 }],
@@ -621,7 +619,7 @@
           directionKO: '루카스가 양손을 무릎에 둔 채 올려다보며 자신을 소개한다. 준영은 서서 듣는다.', look: { 루카스: -155 }, act: { 루카스: 'idle' } }),
         ['insert', '축구공', 'Follow Jun-young’s glance down to the one ball supported by the orange seat. Include the bottle on its right and Lucas’s near knee on its left as position cues.', {
           directionKO: '준영의 시선을 따라 벤치 위 공으로 내려간다. 주황색 좌판과 왼쪽 루카스 무릎, 오른쪽 물병을 함께 보여 준다.',
-          look: { 준영: '축구공' }, yaw: 198, lockYaw: true, span: 2.1, pitch: 35, targetZ: .7 }],
+          look: { 준영: '축구공' }, yaw: 168, lockYaw: true, span: 2.1, pitch: 35, targetZ: .7 }],
         ['two', '준영 루카스', 'Jun-young asks about the ball without picking it up. His gaze goes from the seat to Lucas.', {
           directionKO: '준영은 벤치의 공을 보다가 루카스와 눈을 맞추며 묻는다. 공은 좌판 위에 있다.',
           look: { 루카스: -155 }, yaw: 152, lockYaw: true, span: 3.82, targetZ: 1.06 }],
@@ -630,7 +628,7 @@
         ['wide', '루카스 준영', 'One continuous full-body take including the bench seat, bottle, both hands, both feet, the ball and Jun-young. Lucas grips the ball on the seat with both hands and stands, bends to set it on grass, then lets go. Three quick inside touches left, right, left change its direction. His right sole stops it. Hold the stop before the reaction.', {
           directionKO: '6.5초 한 화면. 0~2초 루카스가 벤치 위 공을 양손으로 잡고 일어선다. 2~3.2초 허리를 굽혀 잔디에 놓고 손을 뗀다. 3.2~5.7초 왼발·오른발·왼발 안쪽으로 방향을 바꾼다. 5.7~6.5초 오른발 바닥으로 세운다. 물병과 좌판, 양손과 양발을 끝까지 보인다.',
           minSeconds: 6.5, move: { 루카스: [5.42, 3.99, -135, 'standing'] }, act: { 루카스: 'dribble' }, timings: { 루카스: [.09, .305] },
-          hand: { 축구공: [5.28, 3.48, 0] }, look: { 준영: L }, span: 5.3, yaw: 171, lockYaw: true, targetX: 4.61, targetY: 4, targetZ: .88, pitch: 16,
+          hand: { 축구공: [5.28, 3.48, 0] }, look: { 준영: L }, span: 5.3, yaw: 165, lockYaw: true, targetX: 4.61, targetY: 4, targetZ: .88, pitch: 16,
           paths: { 축구공: [[0,4.56,4.75,.55],[.08,4.56,4.75,.55],[.16,4.88,4.36,.82],[.305,5.12,3.69,.96],
             [.46,4.98,3.78,0],[.56,4.98,3.78,0],[.7,5.28,3.48,0],[.805,4.98,3.78,0],[.89,5.28,3.48,0],[1,5.28,3.48,0]] },
           events: [beat('pickup','축구공',L,'both',.08,'Both palms grip opposite sides while the ball still rests on the seat.'),
@@ -642,7 +640,7 @@
             beat('stop','축구공',L,'foot',.89,'Right sole arrests the roll. Hold still on the grass.',{foot:'right'})] }],
         ['medium', Y, 'Jun-young looks up from the stopped ball to Lucas and raises his right thumb in admiration.', {
           directionKO: '공이 멎은 뒤 준영의 반응으로 옮긴다. 시선을 루카스에게 올리며 오른손 엄지를 세운다.',
-          act: { 준영: 'gesture' }, look: { 준영: L }, yaw: 120, lockYaw: true, joinPrevious: true,
+          act: { 준영: 'gesture' }, look: { 준영: L }, yaw: 142, lockYaw: true, joinPrevious: true,
           events: [beat('gesture',null,Y,'right',.5,'Raise a clear thumbs-up at chest height.')] }],
         ['two', '준영 루카스', 'Jun-young lowers his hand and invites Lucas to join. Lucas lifts his right foot clear of the stopped ball, keeping it still on the grass.', {
           directionKO: '준영이 손을 내리며 가입을 권한다. 루카스는 멈춰 있는 공에서 오른발을 들어 옆에 딛는다. 공은 굴러가지 않는다.',
@@ -653,12 +651,12 @@
         ['two', '준영 루카스', 'Jun-young steps into the clear space beside Lucas, turns toward the pitch and sets his right forearm over Lucas’s near shoulder. Show contact before either runs.', {
           directionKO: '준영이 공을 피해 루카스 옆으로 다가가 운동장 쪽으로 몸을 돌린다. 오른팔을 루카스 어깨에 얹은 뒤 한 박자 멈춘다.',
           move: { 준영: [4.91, 4.31, -135] }, look: { 준영: -135, 루카스: -135 }, act: { 준영: 'embrace' },
-          timings: { 준영: [0,.65] }, yaw: 185, lockYaw: true, span: 3.84, minSeconds: 2.6, joinNext: true,
+          timings: { 준영: [0,.65] }, yaw: 165, lockYaw: true, span: 3.84, minSeconds: 2.6, joinNext: true,
           events: [beat('contact',null,Y,'right',.77,'Rest the right forearm across Lucas’s near shoulder before the first step.',{to:L})] }],
         ['wide', '준영 루카스', 'Match the linked shoulders. Both push off together toward frame right, clearing the ball. Keep the still football on its final grass mark and the bottle upright on the original orange seat in view after they leave.', {
           directionKO: '어깨를 맞댄 두 사람이 함께 오른쪽 운동장으로 달려간다. 두 사람이 떠난 뒤에도 공은 마지막 잔디 지점, 물병은 처음 좌판에 남아 보인다.',
           move: { 준영: [1.26, 2.84, -113], 루카스: [1.57, 2.29, -113] }, act: { 준영: 'run', 루카스: 'run' },
-          yaw: 200, lockYaw: true, span: 8.4, targetX: 3.61, targetY: 2.87, targetZ: .85, pitch: 16, joinPrevious: true, minSeconds: 3,
+          yaw: 168, lockYaw: true, span: 8.4, targetX: 3.61, targetY: 2.87, targetZ: .85, pitch: 16, joinPrevious: true, minSeconds: 3,
           events: [beat('contact',null,Y,'right',.04,'Start shoulder to shoulder and launch together.',{to:L})] }],
       ],
     },

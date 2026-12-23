@@ -73,6 +73,7 @@
         if(!g||!plan)throw Error('검토한 프리비즈가 없어 생성할 수 없습니다.');
         const board=stageEntries(g,p,plan,cuts,parts);
         const audit=root.StudioStageText.audit(board,previousCut,g.adaptive!==false);
+        const before=previousCut;
         previousCut=board.entries.at(-1).cut;
         p.previsAudit=audit;
         p.errors.push(...audit.errors.map(msg=>'프리비즈 자체 검수 · '+msg));
@@ -107,9 +108,18 @@
           label:'프리비즈 구도표 · S#'+p.scene+' 묶음 '+p.sequence,previsSheet:true,board,boardId:p.id});
         p.refs=[...[...inventory.values()].map(r=>({...r,inherited:firstGroup.get(r.assetKey)<p.sequence})),
           ...p.refs.filter(r=>!image(r))];
+        // The earlier clip only helps when the same person carries on from it.
+        const start=board.entries[0].cut;
+        const seen=c=>new Set(c.camera.mode==='insert'?[]:c.camera.subjectIds?.length?c.camera.subjectIds:c.cast.filter(x=>x.visible!==false).map(x=>x.id));
+        const carried=before&&!start.jump&&[...seen(start)].some(id=>seen(before).has(id));
+        const body=p.prompt.replace(/^@VIDEO1[ \t]*=[^\n]*\n?/gm,'');
+        if(p.previousId&&!carried&&!/@VIDEO1/i.test(body)){
+          p.refs=p.refs.filter(r=>!r.previous);p.previousLinked=false;p.prompt=body;
+        }
         const maximum=p.limit===30?20:50;
         if(inventory.size>maximum)p.errors.push('구도표와 장소 사진을 포함해 이미지 '+inventory.size+'장입니다. 모델 한도 '+maximum+'장 안에서 묶음을 조정하세요.');
         p.stageTags=[boardTag];p.stageVersion=version;
+        const edited=p.prompt;
         let prompt=clean(p.prompt,g).replace(promptTag,t=>aliases.get(t.toUpperCase())||t);
         const notes=[];
         for(const r of p.refs.filter(r=>r.realLocation||r.previsSheet)){
@@ -136,6 +146,8 @@
           throw Error('샷별 동작 지시가 중복되었거나 누락되었습니다.');
         p.prompt=prompt.slice(0,insertAt).trimEnd()+'\n\n'+rules.join('\n')+'\nEND PREVIS\n\n'+checks+'\n\n'+prompt.slice(insertAt);
         if(!rules.at(-1)||/NaN|undefined|Infinity/.test(rules.at(-1)))throw Error('구도 정보에 누락된 값이 있습니다.');
+        // Everything above is checked in the studio and on the server. Only this text goes to the model.
+        p.finalPrompt=root.StudioFinalPrompt.build(p,g,edited.replace(promptTag,t=>aliases.get(t.toUpperCase())||t),rules.at(-1));
       }catch(e){
         problem=e.message;
         p.errors.push('프리비즈 연결 실패 · '+problem);

@@ -6,7 +6,7 @@
   const projectCast = ['트랑', '나디아', '루카스', '아델', '시우', '준영', '미오', '장홍', '김 선생님', '정 선생님'];
   const nonVisual = /^(?:모두|다같이|일동|나레이션|내레이션|나레이터|해설|목소리)$/u;
   const objects = [
-    ['휴대폰', /(?:휴대폰|핸드폰|스마트폰|휴대 전화)/u],
+    ['휴대폰', /(?:휴대폰|핸드폰|스마트폰|휴대\s*전화)/u],
     ['사진', /(?:폴라로이드|가족사진|사진)/u],
     ['액자', /액자/u],
     ['꽃다발', /꽃다발/u],
@@ -24,7 +24,8 @@
     ['우산', /우산/u],
     ['립스틱', /립스틱/u],
     ['축구공', /축구공/u],
-    ['컵', /(?:종이컵|커피 잔|찻잔|머그잔|컵)/u],
+    ['컵', /(?:종이컵|커피\s*잔|찻잔|머그잔|컵)/u],
+    ['커피', /커피(?!\s*(?:잔|컵|숍|점|색))/u],
     ['식판', /식판/u],
     ['기타', /기타/u],
     ['편지', /(?:편지|카드)/u],
@@ -38,8 +39,8 @@
     rise: /(?:일어서|일어선|일어나|일어난)/u,
     gesture: /(?:손짓|손을 (?:흔들|번쩍|들)|가리키|끄덕|인사하|손바닥)/u,
     reach: /(?:내민다|뻗|집어|꺼내|줍|주워|건네|건넨|내려놓|올려놓|들어 올|누른|들고|컵을 든|잡)/u,
-    transfer: /(?:건네|건넨|넘겨주|받아 들|건네받)/u,
-    release: /(?:내려놓|올려놓|놓는다|놓고|떨어뜨|떨어트|떨어진)/u,
+    transfer: /(?:건네|건넨|넘겨주|받아 들|건네받)|(?<=[을를]\s+)(?:준다|주며|주고|줬|주었)/u,
+    release: /(?:내려놓|올려놓|놓는다|놓고|떨어뜨|떨어트|떨어진|놓친|놓치|놓쳤)/u,
   };
   const bound = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
   const round = value => Math.round(value * 100) / 100;
@@ -62,12 +63,16 @@
   }
 
   function actorMentions(text, names) {
-    return names.flatMap(name => {
-      const index = text.indexOf(name);
-      if (index < 0 || /(?:사진|화면|그림|영상)\s*속\s*$/u.test(text.slice(0, index))) return [];
-      const after = text.slice(index + name.length).replace(/^\s*씨/u, '');
-      return [{ name, index, after }];
-    }).sort((a, b) => a.index - b.index || b.name.length - a.name.length);
+    const found = [];
+    for (const name of names.filter(Boolean)) {
+      for (let index = text.indexOf(name); index >= 0; index = text.indexOf(name, index + name.length)) {
+        if (/(?:사진|화면|그림|영상)\s*속\s*$/u.test(text.slice(0, index))) continue;
+        const after = text.slice(index + name.length).replace(/^\s*씨/u, '');
+        found.push({ name, index, after });
+      }
+    }
+    return found.sort((a, b) => a.index - b.index || b.name.length - a.name.length)
+      .filter((p, i, all) => !i || p.index >= all[i-1].index + all[i-1].name.length);
   }
 
   function sourceCue(rows, shot) {
@@ -75,7 +80,7 @@
     return found.flatMap(row => {
       const text = row.text || row.raw || '';
       if (row.kind !== 'dialogue') return [text];
-      return [...text.matchAll(/\(([^()]+)\)|（([^（）]+)）/gu)].map(match => match[1] || match[2]);
+      return [...text.matchAll(/\(([^()]+)\)|（([^（）]+)）|\[([^\[\]]+)\]/gu)].map(match => match[1] || match[2] || match[3]);
     }).filter(Boolean).join(' ').trim();
   }
 
@@ -115,7 +120,7 @@
     '휴대폰':'phone','사진':'photo','액자':'frame','소포':'parcel','잡지':'magazine','가방':'bag',
     '안경 케이스':'case','필통':'case','시계':'watch','노트북':'laptop','연필':'pencil','지우개':'eraser',
     '볼펜':'pen','휴지':'tissue','지갑':'wallet','우산':'umbrella','립스틱':'lipstick','축구공':'ball',
-    '컵':'cup','식판':'tray','책':'book','공책':'notebook','편지':'photo',
+    '컵':'cup','커피':'cup','식판':'tray','책':'book','공책':'notebook','편지':'photo',
   };
   const at = (x, y, facing = 0, pose = 'standing', visible = true) => ({x,y,facing,pose,visible});
   const direction = (a, b) => round(Math.atan2(b.x-a.x,b.y-a.y) * 180 / Math.PI);
@@ -182,8 +187,10 @@
     const count = names.filter(n => !staff(n)||dorm).length;
     for (const name of names) {
       const first = entries.find(e => e.speakers.includes(name) || e.actions.some(a => a.names.includes(name)));
-      const late = first && verbs.enter.test(first.cue);
-      const sitting = first && verbs.sit.test(first.cue) && !/앉(?:는|고|으)/.test(first.cue);
+      // A single paragraph may describe an arrival and a different actor already seated.
+      const firstCue = first?.actions.find(a => a.names.includes(name))?.cue || '';
+      const late = verbs.enter.test(firstCue);
+      const sitting = verbs.sit.test(firstCue) && !/앉(?:는|고|으)/.test(firstCue);
       const i = students, row = Math.floor(i/4), col = i%4;
       const offset = col-(Math.min(count-4*row,4)-1)/2;
       let x = 5 + offset * 1.32, y = 2.5 + row*1.7 + 0.18*Math.abs(offset), angle = -offset*35;
@@ -215,7 +222,7 @@
         } else if (bench) {
           y=2.7; angle=0; x=5+offset;
         } else if (shop) { y=3.6; angle=180; }
-        if ((classroom || table || bench || sitting) && !late && !/서 있|걸어|뛰어/.test(first?.cue)
+        if ((classroom || table || bench || sitting) && !late && !/서 있|걸어|뛰어/.test(firstCue)
           && (!template || bench || chairs[i] || !classroom&&!table&&!dorm)) pose='seated';
       }
       if(dorm&&template&&pose==='standing'){
@@ -240,7 +247,7 @@
   function putDown(score,actor,cue,parked) {
     const x=actor.x+.54*Math.sin(deg(actor.facing)),y=actor.y+.54*Math.cos(deg(actor.facing));
     const floor=[round(x),round(y),.025];
-    if(/바닥|땅에|떨어|잔디/.test(cue))return floor;
+    if(/바닥|땅에|떨어|잔디|놓친|놓치|놓쳤/.test(cue))return floor;
     let point=floor,best=1.35;
     for(const [kind,cx,cy,z=0,facing=0,width=1.4,depth=.8,height=.78] of score.set){
       if(!['desk','table','counter'].includes(kind))continue;
@@ -259,6 +266,68 @@
     return point;
   }
 
+  // Read requirements directly from the script, including objects the automatic
+  // blocking pass cannot place. Never derive a requirement from a rendered mark.
+  const scriptObjects = [
+    ...objects,
+    ['문', /(?<![가-힣])(?:현관|출입|방|유리)?문(?=[을이는]|[\s,.]|$)/u],
+    ['물병', /(?:생수병|물병)/u],
+    ['음료', /음료(?:수)?(?!\s*컵)/u],
+    ['수건', /수건/u],
+    ['젓가락', /젓가락/u],
+    ['숟가락', /숟가락/u],
+    ['접시', /접시/u],
+    ['열쇠', /열쇠/u],
+  ];
+  const contact = /(?<handoff>건네\s*받|건네|건넨|건넸|건넬|전달|넘겨\s*(?:주|준|줬)|받아\s*(?:들|든)|(?<=[을를]\s+)(?:준다|주며|주고|줬|주었))|(?<drop>놓친|놓치|놓쳤|떨어뜨|떨어트|떨어지|떨어졌|떨어진다|낙하|떨군|떨구)|(?<pickup>줍|주워|주운|주웠|집어|집는|집은|집었|들어\s*올)/gu;
+  // People and things the lists above do not name. They must be staged or reported, never dropped.
+  const roles = /(?<![가-힣])(?:직원|점원|종업원|알바생|아르바이트생|배달원|손님|행인|경비원|기사|주인|사장님?|의사|간호사|교수님?|선생님|할머니|할아버지|아저씨|아주머니|아이|남학생|여학생|학생|남자|여자|친구)(?=(?:이|가|은|는|에게|한테)(?:\s|[,.]|$))/gu;
+  const notObjects = /^(?:손|고개|자리|시선|말|몸|팔|머리|목소리|다리|발|눈|어깨|얼굴|한숨|기회|이름|글|글씨|문구|사람|아무|무언가|뭔가|그것|이것|저것|모습|표정|용기|힘|도움|박수|인사|답|신호|눈길|영향|눈치|주의|소식|위로|안부|버스|기차|지하철|택시|수업|시간|순간|전화|음악|소리|빈자리|창문|문)$/u;
+  const heldObject = /([가-힣]{2,8})[을를]\s+(?:(?:양손|한 손|두 손|손)[에으]로?\s+)?(?:들고|든 채|꺼내|꺼낸|건네|건넨|준다|주며|집어|내려놓|올려놓|놓친|떨어뜨|떨어트)/gu;
+  const givenObject = /([가-힣]{2,8})[을를]\s+[가-힣 ]{1,14}?(?:에게|한테)\s+(?:건네|건넨|준다|주며|내민)/gu;
+  const placedObject = /(?:위|옆|앞|안|바닥)에는?\s+(?:[가-힣]+\s+)?([가-힣]{2,8})[이가]\s+(?:놓여|있|굴러|떨어져)/gu;
+  function sceneObjects(text, names) {
+    const known = scriptObjects.filter(([n, pattern]) => n !== '문' && !objects.some(o => o[0] === n) && pattern.test(text));
+    const found = new Set();
+    for (const pattern of [heldObject, givenObject, placedObject]) for (const [, noun] of text.matchAll(pattern)) {
+      if (notObjects.test(noun) || names.some(n => n.includes(noun)) || (noun + '이').match(roles)) continue;
+      if (scriptObjects.some(([, p]) => p.test(noun + ' '))) continue;
+      found.add(noun);
+    }
+    return [...known, ...[...found].map(n => [n, new RegExp(n, 'u')])];
+  }
+  function scriptNeeds(cue, known, speakers, extra = []) {
+    const people = new Set(), props = new Set(), actions = [];
+    for (const sentence of cue.split(/[.!?…;\n]+/u)) {
+      const actors = actorMentions(sentence, known);
+      for (const a of actors) if (!/^의/u.test(a.after)) people.add(a.name);
+      for (const [role] of sentence.matchAll(roles))
+        if (!known.some(n => n.endsWith(role))) people.add(role);
+      const items = [...scriptObjects, ...extra.filter(e => !scriptObjects.includes(e))].flatMap(([name, pattern]) =>
+        [...sentence.matchAll(new RegExp(pattern.source, 'gu'))].map(m => ({name, index:m.index}))
+      ).sort((a,b) => a.index - b.index);
+      for (const item of items) props.add(item.name);
+      let lastContact = 0;
+      for (const match of sentence.matchAll(contact)) {
+        const context = sentence.slice(lastContact, match.index);
+        const tail = sentence.slice(match.index).split(/[,，]/u)[0];
+        if (!isActivity(tail) || /(?:말|인사|위로|안부|소식|시선|도움|힘|눈길|용기|기회|영향|답|박수|신호|눈치|주의|버스|기차|지하철|수업|시간|순간)[을를]?\s*$/u.test(context)) continue;
+        const type = match.groups.handoff ? 'handoff' : match.groups.drop ? 'drop' : 'pickup';
+        const before = actors.filter(a => a.index < match.index);
+        const subject = before.filter(a => /^(?:이|가|은|는|도|께서)(?=\s|[,)]|$)/u.test(a.after)).at(-1)?.name
+          || (speakers.length === 1 ? speakers[0] : '');
+        const recipient = before.filter(a => a.index >= lastContact && /^(?:에게|한테|께(?!서)|[으]?로부터)/u.test(a.after)).at(-1)?.name || '';
+        const prop = items.filter(item => item.index < match.index).at(-1)?.name || '';
+        const receiving = /건네\s*받|받아/u.test(match[0]);
+        const from = type === 'pickup' ? '' : receiving ? recipient : subject;
+        const to = type === 'drop' ? '' : type === 'pickup' || receiving ? subject : recipient;
+        actions.push({type, prop, from, to});
+        lastContact = match.index + match[0].length;
+      }
+    }
+    return {people:[...people], props:[...props], actions};
+  }
+
   function autoScore(scene, shots, known) {
     const rows = new Map(scene.rows.map(row => [row.id,row]));
     const seen = new Set();
@@ -275,6 +344,11 @@
       (explicit.includes(n) || !explicit.some(longer=>longer.endsWith(' '+n))));
     for (const e of entries) e.actions=sourceAction(e.cue,names,e.lines);
     const score=floorPlan(scene,names,entries);
+    const text=entries.map(e=>e.cue).join('\n');
+    const extra=sceneObjects(text,[...known,...names]),placeable=[...objects,...extra];
+    // Two approved interiors were drawn without their entrance. Add it only when a script uses it.
+    if(['canteen','store'].includes(score.setting) && !score.set.some(p=>p[0]==='door') && scriptObjects.find(o=>o[0]==='문')[1].test(text))
+      score.set.push(['door',2.6,5.94,0,180,1.06,.12,2.12,{cutaway:true}]);
     const actors=new Map(names.map(n=>[n,at(...score.cast[n])]));
     const seats=new Map(names.map(n=>[n,score.deskSeats?.get(n)||[...score.cast[n]]]));
     const propMarks=new Map();
@@ -289,11 +363,11 @@
       const called=names.find(n=>other(n)&&lines.some(l=>l.display_text.includes(n)));
       const partner=called || [action?.recipient,...(entries[i+1]?.speakers||[]),...(entries[i-1]?.speakers||[]),...previous,...names].find(other);
       const move=Object.create(null),hand=Object.create(null),act=Object.create(null),state=Object.create(null);
-      const opt={move,hand,act,state};
+      const opt={move,hand,act,state,scriptNeeds:scriptNeeds(cue, unique([...known,...names]), speakers, extra)};
       const active=unique([...speakers,...actions.flatMap(a=>a.names)]);
       const pair = /두 사람|둘이|나란히|함께/.test(cue);
       if(pair && !active.length) active.push(...names.filter(n=>actors.get(n).visible).slice(0,2));
-      const props=objects.filter(([,pattern])=>pattern.test(cue)).map(([n])=>n);
+      const props=placeable.filter(([,pattern])=>pattern.test(cue)).map(([n])=>n);
       const reaction=/놀라|미소|표정|눈물|윙크|웃|당황|멋쩍|시선이|기침|재채기/.test(cue);
       let travelling=false;
       if(isActivity(cue)){
@@ -327,7 +401,7 @@
         }
         for(const p of props){
           if(!score.props[p]) score.props[p]=[kinds[p] || 'item',false];
-          const pattern=objects.find(([name])=>name===p)[1];
+          const pattern=placeable.find(([name])=>name===p)[1];
           const action=actions.find(a=>pattern.test(a.cue));
           const phrase=action?.cue||cue;
           const owner=action?.names[0]||who||previous[0]||names[0];
@@ -335,14 +409,23 @@
           if(!actor||/없|찾지 못/.test(phrase))continue;
           const recipient=action?.recipient||partner;
           if(verbs.release.test(phrase)){
+            const drop = opt.scriptNeeds.actions.find(a => a.type==='drop' && a.prop===p);
+            if(!propMarks.has(p) && drop?.from){
+              opt.offeredBy??=Object.create(null);
+              opt.offeredBy[p]=drop.from;
+            }
             propMarks.delete(p);
             hand[p]=putDown(score,actor,phrase,propMarks);
           }else if(verbs.transfer.test(phrase)){
             const receiving=/건네받|받아 들/.test(phrase);
             hand[p]=receiving?owner:recipient||owner;
-            if(!propMarks.has(p) && recipient && recipient!==owner){
+            // The camera partner can be an inferred bystander, not necessarily
+            // the giver. Only stage an initial hand when the script names it.
+            const transfer = opt.scriptNeeds.actions.find(a => a.type==='handoff' && a.prop===p);
+            if(!propMarks.has(p) && transfer?.from && transfer.to && transfer.from!==transfer.to){
               opt.offeredBy??=Object.create(null);
-              opt.offeredBy[p]=receiving?recipient:owner;
+              opt.offeredBy[p]=transfer.from;
+              hand[p]=transfer.to;
             }
           }
           else if(verbs.reach.test(phrase)||/집는|쥐|꺼낸|드는|받는|받고|받는다|마신|마시|들어올/.test(phrase))hand[p]=owner;
@@ -870,7 +953,8 @@
           setProp(start,giver,before);
           follow([start],before);
         }
-        const prop=animateProp({...p,...timing(opt,p.label),fromVisible:b.visible,fromState:b.state,fromHolderId:giver||entering?start.holderId:b.holderId,
+        const offered = !authored && giver && before.some(a => a.name===giver && a.visible && a.id===start.holderId);
+        const prop=animateProp({...p,...timing(opt,p.label),fromVisible:b.visible||!!offered,fromState:b.state,fromHolderId:giver||entering?start.holderId:b.holderId,
           fromHand:giver||entering?start.hand:b.hand,fromX:start.x,fromY:start.y,fromZ:start.z,fromFacing:start.facing??0,
           arcHeight:(b.visible||giver) && start.holderId!==p.holderId?.085:0},events,opt);
         if(prop.path)Object.assign(p,{x:prop.x,y:prop.y,z:prop.z});
@@ -894,8 +978,9 @@
       const focus=({insert:'prop',wide:'space',two:'reaction',close:'reaction',ots:'speaker'})[camera.mode]||'action';
       const cut={id:shot.id,sceneId:scene.id,number:shot.number,start:shot.start,end:shot.end,duration:shot.duration,
         authored,cast,props,camera,focus,layout:score.layout,action,cue:opt.directionKO||shot.conti.content,blackout:!!opt.blackout,rain:opt.rain,
-        events,minSeconds:opt.minSeconds,joinPrevious:!!opt.joinPrevious,joinNext:!!opt.joinNext,
+        events,minSeconds:opt.minSeconds,joinPrevious:!!opt.joinPrevious,joinNext:!!opt.joinNext,jump:!!opt.jump,breakBefore:!!opt.breakBefore,
         dialogue:lines.map(l=>({speaker:l.speaker,text:l.display_text??l.text,offScreen:!!l.off_screen}))};
+      if(!authored && opt.scriptNeeds)cut.scriptNeeds=opt.scriptNeeds;
       if(plantedFoot)cut.plantedFoot=plantedFoot;
       for(const e of events)if(e.hand==='foot'){
         if(e.kind==='stop')plantedFoot={...e,at:0};

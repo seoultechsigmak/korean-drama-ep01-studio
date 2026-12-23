@@ -7,7 +7,7 @@ global.window = global;
 for (const name of ['score-21','score-22','previs-plan','prompt-finish','episodes','motion',
   'episode-builder','reference-library','cast-catalog','cast','shot-plan','legacy-groups',
   'performance','direction','variants','assets','locations','previs-player','legacy-stage',
-  'episode3-previs','stage-text','stage-board','staging']) require('./studio-' + name + '.js');
+  'episode3-previs','stage-text','stage-board','direction-en','final-prompt','staging']) require('./studio-' + name + '.js');
 
 const assets = {characters:{}, voices:{}, locations:{}};
 for (const r of StudioReferenceLibrary) {
@@ -79,7 +79,7 @@ function check(k) {
     assert.match(p.prompt,/Never hide, skip or replace visible action/,id);
     assert.equal(p.previousId,prev?.id || '',id);
     assert.deepEqual(p.previousCuts,prev?.shots,id);
-    assert.deepEqual(refs(p,'video').map(r => r.tag),prev ? ['@VIDEO1'] : [],id);
+    assert.deepEqual(refs(p,'video').map(r => r.tag),prev && p.previousLinked!==false ? ['@VIDEO1'] : [],id);
     if (prev) {
       const carried = new Set(images(p));
       assert.ok(images(prev).every(key => carried.has(key)),id + ' inherited images');

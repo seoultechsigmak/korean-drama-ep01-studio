@@ -27,7 +27,7 @@
   const shotKey = (v, num) => v.id + '/' + v.job + '/' + num;
   const sceneId = (episode, scene) => 'E' + episode + '-S' + String(scene).padStart(2,'0');
   const active = p => ['working','waiting'].includes(p.status);
-  const statuses = {waiting:'준비 중', working:'제작 중', done:'완료', failed:'제작 실패'};
+  const statuses = {waiting:'준비 중', working:'제작 중', done:'완료', failed:'제작 실패', rejected:'생성 거절'};
   const roleNames = {previous:'앞 샷 끝', next:'뒤 샷 시작', first:'이 샷 시작', last:'이 샷 끝'};
   const ms = t => Math.round(t * 1000) / 1000;
 
@@ -288,7 +288,7 @@
         mediaState.replaceChildren($('span',null,e.message),button('다시 시도',()=>show(v,pickup)));
       }
     }
-    function taken(v,num){return pickups.some(p=>p.source===v.id&&p.num===num);}
+    function taken(v,num){const last=pickups.filter(p=>p.source===v.id&&p.num===num).at(-1);return !!last&&!['done','rejected'].includes(last.status);}
     function buildShots(){
       list.replaceChildren();
       seekbar.replaceChildren();
@@ -303,7 +303,7 @@
         const cue=button('',jump,'cue');
         const name='샷 '+shot.num;
         cue.append($('strong',null,name),$('span','range',clock(shot.start)+' – '+clock(shot.end)+'초'));
-        const linked=pickups.find(p=>p.source===source.id&&p.num===shot.num);
+        const linked=pickups.filter(p=>p.source===source.id&&p.num===shot.num).at(-1);
         if(linked)cue.append($('span','badge',statuses[linked.status]||'확인 중'));
         else if(info?.framing)cue.title=info.framing;
         const bar=button(String(shot.num),jump,'segment');
@@ -546,7 +546,7 @@
       for(const p of items){
         const v=scopeList.find(x=>x.id===p.source);
         const row=$('div','result');
-        row.append($('strong',null,label(v)+' · 샷 '+p.num),$('span','badge',statuses[p.status]||'상태 확인 중'));
+        row.append($('strong',null,label(v)+' · 샷 '+p.num+(p.id.match(/-ADD(\d+)$/)?.[1]?' · '+p.id.match(/-ADD(\d+)$/)[1]+'번째':'')),$('span','badge',statuses[p.status]||'상태 확인 중'));
         if(p.status==='failed')row.append($('span','error',p.error||'제작 결과를 확인해 주세요.'));
         if(p.status==='done'||(p.status==='failed'&&p.job)){
           const retry=p.status==='failed';

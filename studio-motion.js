@@ -88,6 +88,7 @@
       const voices=new Map();
       for(let j=i;j<n;++j){
         const item=items[j],end=j+1,tail=best[end];
+        if(j>i&&item.breakBefore)break;
         duration+=item.ms;
         if(duration>limit*1000)break;
         for(const name of item.voices||[])voices.set(name,(voices.get(name)||0)+1);
