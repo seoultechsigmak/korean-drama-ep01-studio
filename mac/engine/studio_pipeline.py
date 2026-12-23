@@ -194,11 +194,19 @@ def register(assets, p, r, source, *, voice_actor=None):
     base = source['sha'] if source else ''
     key = digest([kind, category, base, recipe, original or voice_root]
                  if original or voice_root else [kind, category, base, recipe])
+    skip = r.get('skipJobs') if recipe else None
+    if skip:
+        # A removed picture is never offered again. The next one is a separate purchase.
+        key = digest([key, 'again', len(skip)])
     if key not in assets:
         assets[key] = dict(kind=kind, category=category, label=who or label, source=source,
                            sha=key, recipe=recipe, brief=brief, episode=p['episode'], original=original)
         if voice_root:
             assets[key]['voiceRoot'] = voice_root
+        if skip:
+            assets[key]['skipJobs'] = skip
+        if recipe and r.get('keepJob'):
+            assets[key]['keepJob'] = r['keepJob']
     return key
 
 
@@ -307,7 +315,7 @@ class Pipeline:
                 source = a.get('source')
                 original = ((source or {}).get('placement') or {}).get('item_id')
                 if original or not source:
-                    old = self.delivery.image_job(checked[cat], recipe, original)
+                    old = self.shared_image(checked[cat], a, original)
                     if old:
                         a['sharedJob'] = old
             price = 0
@@ -325,17 +333,28 @@ class Pipeline:
                     price = estimates[signature]
             if self.production:
                 a['quoteCost'] = price
+                a['state'] = ('ready' if not recipe or a.get('sharedJob') or old and old['passed']
+                              else 'check' if old else 'missing')
+                if recipe and a['state'] == 'ready':
+                    a['madeJob'] = a.get('sharedJob') or old['job']
             description = {'previs':'프리비즈 구도표 원본 사용', 'location':'실제 장소 사진 원본 사용',
                            'prop':'등록한 소품 원본 사용'}.get(a.get('original'))
             if a.get('original') == 'cast':
                 source = a['source']
                 description = source['name'] + (' · 힉스필드 원본 일치' if source.get('placement')
                                                 else ' · 승인 후 공용 원본 업로드')
-            rows.append(dict(label=a['label'] + (' v3' if a.get('voiceRoot') else ''),
+            rows.append(dict(key=a['sha'], state=a.get('state'), previs=a.get('original') == 'previs',
+                             label=a['label'] + (' v3' if a.get('voiceRoot') else ''),
                              kind=a['kind'], category=cat, cost=price,
                              action='재사용' if old or not recipe else '생성',
                              prompt=recipe['prompt'] if recipe else description or '검토한 파일 사용'))
         return rows
+
+    def shared_image(self, folder, asset, original):
+        skip = asset.get('skipJobs') or []
+        if '' in skip:
+            return None  # The removed job is unknown, so a match by prompt could be that same picture.
+        return self.delivery.image_job(folder, asset['recipe'], original, skip, asset.get('keepJob'))
 
     def fetch(self, job, path):
         from studio_production import wait_result
@@ -470,7 +489,7 @@ class Pipeline:
                         shared = bound[source['sha']][0]
                     params['medias'] = [dict(role='image', value=shared or upload(self.hf, self.runner.scope, source))]
                 if self.production and kind=='image' and (not source or shared) and not self.task(key):
-                    ident = self.delivery.image_job(folder, recipe, shared)
+                    ident = self.shared_image(folder, a, shared)
                     ensure(not a.get('sharedJob') or a['sharedJob'] == ident,
                            '견적에 사용한 참조 이미지가 변경되었습니다. 중복 결제를 막았습니다.')
                 elif cat == 'character' and (not source or shared) and not self.task(key):

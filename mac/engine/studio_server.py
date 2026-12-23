@@ -20,6 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 from studio_production import Production, DIRECTION_POLICY, REFERENCE_POLICY, SETTINGS, STAGING, WEB, batch_limit, require, validate_motion, validate_staging
+import studio_refs
 from studio_pipeline import video_settings
 
 PORT = 48317
@@ -132,7 +133,7 @@ def make_app(runner, port=PORT):
         if req.headers.get('origin') != pages or sys.platform not in ('win32','darwin'):
             return await dispatch(req)
         action = req.path_params['action']
-        if req.headers.get('host') != host or action not in RESCUE | {
+        if req.headers.get('host') != host or action not in RESCUE | studio_refs.ACTIONS | {
                 'session','status','stop','direction','pickupList','pickupQuote','pickupStart','pickupVideo','pickupPick','pickupStill','pickupExport','configure','attachment','prepare','voices','cast','location',
                 'reference','approve','video','discard','resume','edits'}:
             return PlainTextResponse('Forbidden', 403)
@@ -159,7 +160,7 @@ def make_app(runner, port=PORT):
         req.app.state.last_active = time.monotonic()
         if req.method == 'GET' and action == 'session':
             return JSONResponse(dict(app='studio-approval-1', build=BUILD, workflow='studio-7', productionLimits=[30,45], rescuePolicy='rescue-v1', voicePolicy=VOICE_POLICY, castPolicy=CAST_POLICY,
-                                     staging=STAGING, propPolicy=PROP_POLICY, individualPolicy=INDIVIDUAL_POLICY,
+                                     staging=STAGING, propPolicy=PROP_POLICY, referencePolicy=studio_refs.POLICY, individualPolicy=INDIVIDUAL_POLICY,
                                      videoPolicy=VIDEO_POLICY, motionPolicy=VIDEO_POLICY, preflightPolicy=PREFLIGHT_POLICY, directionPolicy=DIRECTION_POLICY, token=token,
                                      launchBudget=getattr(runner,'launch_budget',None)),
                                 headers=NO_STORE)
@@ -178,6 +179,11 @@ def make_app(runner, port=PORT):
                 require(isinstance(body,dict), '요청을 확인하세요.')
                 import studio_rescue
                 result = await run_in_threadpool(studio_rescue.handle, runner, action, body)
+            elif action in studio_refs.ACTIONS:
+                require(req.headers.get('origin') == origin, '요청 출처를 확인하세요.')
+                body = await req.json()
+                require(isinstance(body,dict), '요청을 확인하세요.')
+                result = await run_in_threadpool(studio_refs.handle, runner, action, body)
             elif action in ('direction','pickupList','pickupQuote','pickupStart','pickupVideo','pickupPick','pickupStill','pickupExport'):
                 require(req.headers.get('origin') == origin, '요청 출처를 확인하세요.')
                 body = await req.json()

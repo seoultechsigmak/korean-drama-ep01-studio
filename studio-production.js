@@ -99,7 +99,7 @@
     return resolved.get(g);
   }
   let session;
-  let supportsWan=false,supportsRescue=false;
+  let supportsWan=false,supportsRescue=false,supportsRefs=false;
   async function post(action, data = {}, file) {
     if (!connected) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
@@ -110,6 +110,7 @@
       if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.directionPolicy !== 'direction-v2' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
       supportsWan=Array.isArray(info.productionLimits)&&info.productionLimits.includes(45);
       supportsRescue=info.rescuePolicy==='rescue-v1';
+      supportsRefs=info.referencePolicy==='refs-v1';
       session = info.token;
     }
     if(!supportsWan&&(data.seconds===45||action.startsWith('pickup')&&data.limit===45))
@@ -410,6 +411,7 @@
           if(area&&document.activeElement!==area)area.value=edited(g).text;
         }
       }
+      if(supportsRefs&&(!old||was!==state.busy))await StudioRefs.load().catch(()=>{});
       if(!old||was!==state.busy)invalidate();
       if(view?.tab==='films')window.StudioFilms.refresh(state);
     }catch(err){
@@ -461,7 +463,7 @@
   function clear(){
     ++seq;clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;view=null;
     resetRescue();
-    hero().disabled=true;$('desk-assets').replaceChildren();$('desk-estimate').replaceChildren();
+    hero().disabled=true;$('desk-refs').replaceChildren();$('desk-assets').replaceChildren();$('desk-estimate').replaceChildren();
     $('desk-checks')?.replaceChildren();$('desk-films')?.remove();
     $('desk-options').hidden=true;$('studio-status').replaceChildren();
   }
@@ -472,13 +474,34 @@
     if(rescueChanging){$('desk-estimate').textContent='제작 기록 확인 중…';return;}
     if(submitting){$('desk-estimate').textContent='승인한 작업을 등록 중입니다…';return;}
     const out=$('desk-estimate');
-    if(!reuse){$('desk-assets').replaceChildren();$('desk-checks')?.replaceChildren();$('desk-options').hidden=true;$('desk-options').open=false;}
+    hero().textContent='제작';
+    if(!reuse){$('desk-refs').replaceChildren();$('desk-assets').replaceChildren();$('desk-checks')?.replaceChildren();$('desk-options').hidden=true;$('desk-options').open=false;}
     const label=!view.selected.size?'제작할 씬을 선택하세요':!selected().length?'제작할 영상을 선택하세요':!online()?'제작 서버 연결 대기':state.busy?'작업이 끝나면 제작할 수 있어요':'예상 비용 확인 중…';
     out.textContent=label;
     if(!selected().length||!online()||state.busy)return;
     scheduled=setTimeout(()=>prepare(id,reuse),delay);
   }
   const wanWriting = new WeakMap();
+  // Every image and voice of the chosen films, with what is still missing.
+  function checklist(plans,rows){
+    const refs=new Map();
+    for(const p of plans)for(const r of p.refs)if(r.role!=='video'&&!r.previsSheet)refs.set(StudioRefs.id(p.episode,p.scene,r),r);
+    const cards=rows.filter(a=>!a.previs&&a.ids?.length).map(a=>{
+      const key=a.ids.find(id=>refs.has(id));
+      if(!key)return null;
+      const text=a.state==='missing'?'없음 · '+money(a.cost):a.state==='check'?'만든 결과 확인 필요':'있음';
+      const card=StudioRefs.card(key,refs.get(key),a.label.split(' · ')[0],text);
+      card.dataset.state=a.state;
+      if(a.state!=='ready')card.dataset.still='';
+      return card;
+    }).filter(Boolean);
+    const grid=list=>{const box=el('div');box.className='reference-grid';box.append(...list);return box};
+    const lost=cards.filter(c=>c.dataset.state!=='ready'),have=cards.filter(c=>c.dataset.state==='ready');
+    const ready=el('details');
+    ready.append(el('summary','준비된 자료 '+have.length+'개'),grid(have));
+    $('desk-refs').replaceChildren(...(lost.length?[grid(lost)]:[]),...(have.length?[ready]:[]));
+    StudioRefs.paint($('desk-refs'));
+  }
   function displayWan(v) {
     const status=$('wan-mode'),save=$('wan-download');
     save.onclick=()=>{
@@ -564,6 +587,7 @@
       if(reuse){({plans,assets}=reuse);}
       else{
         out.textContent='프롬프트 준비 중…';
+        if(!supportsRefs)throw Error('제작 서버를 다시 켜면 이미지 점검을 사용할 수 있어요.');
         if(v.limit===45&&!supportsWan)throw Error('이 컴퓨터의 제작 서버를 업데이트하면 Happy Wan을 사용할 수 있어요.');
         await acting(v);
         if(!valid())return;
@@ -624,12 +648,25 @@
       // An older local server still swaps in earlier films instead of making the chosen ones.
       if(q.reused.length)throw Error('제작 서버를 최신 버전으로 업데이트하세요.');
       if(!q.ticket||!q.lines.length)throw Error('비용을 다시 확인하세요.');
+      checklist(plans,q.assets);
+      const need=q.assets.filter(a=>a.state!=='ready');
+      if(need.length){
+        const kinds=[...new Set(need.map(a=>a.kind==='audio'?'음성':'이미지'))].join('·');
+        out.replaceChildren(...omitted,el('strong','먼저 준비할 '+kinds+' '+need.length+'개 · '+money(q.referenceCost)),
+          ...need.map(a=>el('p',a.label.split(' · ')[0]+' · '+(a.state==='check'?'결과 확인':money(a.cost)))),
+          el('p','모두 준비되면 영상 '+q.lines.length+'개를 제작할 수 있어요. 영상 예상 '+money(q.videoCost)));
+        estimate={id,q,assets,phase:'assets'};
+        hero().textContent=kinds+' '+need.length+'개 '+(q.referenceCost?'제작':'확인');
+        hero().disabled=false;
+        scheduled=setTimeout(()=>{if(valid())invalidate(10,{plans,assets})},13*60000);
+        return;
+      }
       const subtotal=el('details');
-      subtotal.append(el('summary','예상 비용  '+money(q.total)),el('p','이미지·음성  '+money(q.referenceCost)),el('p','영상  '+money(q.videoCost)));
-      for(const a of q.assets||[])if(a.cost)subtotal.append(el('p',a.label+'  '+money(a.cost)));
+      subtotal.append(el('summary','예상 비용  '+money(q.total)),el('p','이미지·음성은 모두 있습니다.'),el('p','영상  '+money(q.videoCost)));
       for(const note of q.notices??[])omitted.push(el('p',note,'prod-warn'));
       out.replaceChildren(...omitted,el('span','새 영상 '+q.lines.length+'개'),subtotal);
-      estimate={id,q,assets};
+      estimate={id,q,assets,phase:'production'};
+      hero().textContent='영상 '+q.lines.length+'개 제작';
       hero().disabled=false;
       scheduled=setTimeout(()=>{if(valid())invalidate(10,{plans,assets})},13*60000);
     }catch(err){
@@ -642,12 +679,12 @@
   async function startProduction(event){
     if(!event.isTrusted||submitting||rescueChanging||!estimate||estimate.id!==seq||!online()||state.busy||!view||view.tab==='films'||
        estimate.q.limit!==view.limit||estimate.q.model!==StudioVariants.model(view.limit))return;
-    const {q,assets,id}=estimate;
+    const {q,assets,id,phase}=estimate;
     submitting=true;resetRescue();hero().disabled=true;estimate=null;clearTimeout(scheduled);
     assets.lock(true);
     $('desk-estimate').textContent='제작을 시작합니다…';
     try{
-      await post('approve',{phase:'production',ticket:q.ticket,limit:q.total,approved:true,reviewed:true,
+      await post('approve',{phase,ticket:q.ticket,limit:phase==='assets'?q.referenceCost:q.total,approved:true,reviewed:true,
         ...(q.limit===45?{seconds:45,model:q.model}:{})});
       if(id===seq)$('desk-estimate').textContent='제작 중';
     }catch(e){
@@ -706,6 +743,7 @@
       const scene=v.data.script.scenes.find(s=>s.id===g.scene_id);
       const seq=v.groups.filter(t=>t.scene_id===g.scene_id).indexOf(g)+1;
       const sceneIndex=v.data.script.scenes.indexOf(scene)+1;
+      StudioRefs.name(card,v.episode,sceneIndex);
       const gid='E'+v.episode+'-S'+String(sceneIndex).padStart(2,'0')+'-'+v.limit+'s-G'+String(seq).padStart(2,'0');
       card.dataset.planned=storedId(gid,v.limit);
       const desc=el('p',scene?.title||'','scene-name');
@@ -739,6 +777,7 @@
   }
   async function init(intake,message){
     hero().onclick=startProduction;
+    StudioRefs.configure({post,online:()=>online()&&!state.busy&&supportsRefs,changed:()=>invalidate(1)});
     $('jobs').hidden=false;
     $('jobs').textContent='생성 영상';
     $('jobs').onclick=openFilms;

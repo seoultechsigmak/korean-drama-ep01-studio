@@ -146,3 +146,14 @@ header .cuts-link[hidden]{display:none}
 .cut-grid h3{grid-column:1/-1;margin:18px 0 0}
 .cut-grid video{width:100%;aspect-ratio:16/9;background:#111;margin:8px 0}
 .cut-grid .prod-actions{justify-content:space-between}
+.reference[data-ref]{position:relative}
+.ref-remove{position:absolute;top:5px;right:5px;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:50%;background:#22343ce6;color:#fff;font-size:18px;line-height:1;cursor:pointer}
+.ref-remove:hover{background:#a4301f}
+.ref-restore{margin:0 8px 8px;font-size:12px}
+.ref-note{margin:0 8px;color:#8d3a12}
+.ref-note:empty{display:none}
+#desk-refs .reference-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));margin:12px 0 4px}
+#desk-refs summary{cursor:pointer;padding:6px 0;font-size:14px}
+#desk-refs .ref-label{margin:6px 8px 2px}
+#desk-refs small{display:block;margin:0 8px 8px}
+#desk-refs [data-state=missing],#desk-refs [data-state=check]{border-color:#c98a2b;background:#fff6e7}

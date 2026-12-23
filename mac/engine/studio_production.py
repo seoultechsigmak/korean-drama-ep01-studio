@@ -26,6 +26,7 @@ from studio_individual import MOTION_POLICY, summary as individual_summary
 from studio_pipeline import Pipeline, estimate, register, video_settings, voice_options
 from studio_recovery import ApprovedRun, PendingTransfer
 import studio_references as reference_stage
+import studio_refs
 import studio_episode_run as episode_run
 import tempfile
 from studio_media import _check_url, output_paths, process_video
@@ -845,6 +846,8 @@ class Production:
         counts = Counter()
         video_time = 0
         require(len(p['refs']) <= 70, f'{gid} 참조 한도는 이미지 50장, 음성 10개, 영상 10개입니다.')
+        if production:
+            studio_refs.bind(self, p, assets)
         for r in p['refs']:
             role = r['role']
             kind = 'image' if role == 'start_image' else role
@@ -1134,6 +1137,7 @@ class Production:
             batch.production = production
             asset_rows = batch.preview(assets, ep)
             if production:
+                studio_refs.record(self, plans, assets, asset_rows)
                 from studio_rescue import unknown_videos
                 for number in dict.fromkeys(p['scene'] for p in plans):
                     note = unknown_videos(self, hf, scenes['S#'+str(number)], plans[0]['model'])
@@ -1167,6 +1171,20 @@ class Production:
                     '만료되었거나 승인하지 않은 요청입니다. 다시 검토하세요.')
             _, plans, assets, total, prices, *mode = ticket
             production = mode==['production']
+            todo = {k:a for k,a in assets.items() if studio_refs.pending(a)} if production else {}
+            if request.get('phase') == 'assets':
+                cost = round(sum(a['quoteCost'] for a in todo.values()), 6)
+                require(todo and request.get('limit') == cost, '현재 견적 금액으로 이미지를 제작하세요.')
+                names = {}
+                for p in plans:
+                    for r in p['refs']:
+                        if r.get('asset') in todo and r.get('refId'):
+                            names.setdefault(r['asset'], set()).add(r['refId'])
+                self.start(studio_refs.make, self, todo, names, cost)
+                self.tickets.clear()
+                self.files.clear()
+                return {'started': True}
+            require(not todo, f'준비되지 않은 이미지·음성이 {len(todo)}개 있습니다. 먼저 제작하세요.')
             if production:
                 require(self.two_step and request.get('phase')=='production' and request.get('limit')==total,
                         '현재 견적 금액으로 제작을 시작하세요.')
@@ -1247,6 +1265,8 @@ class Production:
                 function(*args)
                 if self.active_run and self.active_run.data.get('phase') == 'production':
                     self.update(message='영상 제작 완료')
+                elif function is studio_refs.make:
+                    self.update(message='이미지·음성 준비 완료')
                 elif not (self.two_step and reference_stage.waiting(self)):
                     self.update(message='작업 완료 · 저장 및 업로드 내역을 확인하세요.')
             except (RuntimeError, ValueError, OSError) as exc:

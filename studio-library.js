@@ -103,6 +103,10 @@
     }
 
     function assetCard(file) {
+        if (file.castKey && !file.url && file.role === "character") {
+            const url = StudioRefs.still({ category: "character", castKey: file.castKey });
+            if (url) file = { ...file, url, filename: file.filename.replace(/\.\w+$/, ".jpg") };
+        }
         const article = node("article", "library-card");
         const name = node("h4", "library-filename-label", file.label);
         const caption = node("div", "library-card-caption");
@@ -114,7 +118,7 @@
         if (details) caption.append(node("p", "library-meta", details));
         if (file.filename !== file.label) caption.append(node("p", "library-filename", file.filename));
         if (file.castKey && !file.url) {
-            caption.append(node("p", "library-meta", "힉스필드 Assets 전용"));
+            caption.append(node("p", "library-meta", "힉스필드 Assets에 보관"));
             if (globalThis.StudioProduction?.castPhoto) {
                 const preview=node("button","library-download","캐릭터시트 보기");
                 preview.type="button";

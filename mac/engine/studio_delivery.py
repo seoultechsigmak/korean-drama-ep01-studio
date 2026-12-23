@@ -333,7 +333,7 @@ class Delivery:
         _check(self.targets.get(folder) == ('asset', 'character'), error)
         return self.image_job(folder, recipe, original)
 
-    def image_job(self, folder, recipe, original=None):
+    def image_job(self, folder, recipe, original=None, skip=(), keep=None):
         """Reuse only a completed generation with matching model, prompt, settings and source."""
         error = '기존 이미지의 생성 기록을 확인할 수 없습니다. 중복 생성을 중단합니다.'
         _check(self.targets.get(folder, (None,))[0] == 'asset', error)
@@ -360,6 +360,8 @@ class Delivery:
         matches = self._portraits[cache].get(recipe['prompt'].strip(), [])
         verified = []
         for job in matches:
+            if job['item_id'] in skip:
+                continue
             result = self.hf.call('get_project_asset_details', dict(self.scope, placement_ids=[job['placement_id']]))
             rows = result.get('details') or []
             _check(len(rows) == 1 and not result.get('error') and
@@ -375,6 +377,8 @@ class Delivery:
             elif inputs:
                 continue
             verified.append(job['item_id'])
+        if keep in verified:
+            return keep  # The picture the user went back to, not a later one with the same words.
         _check(len(verified) <= 1, '동일한 지시와 원본으로 만든 이미지가 여러 장입니다. 직접 첨부하세요.')
         return verified[0] if verified else None
 
