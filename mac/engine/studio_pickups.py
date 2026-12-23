@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 from starlette.responses import FileResponse
+import base64
 import hashlib
 import json
 import math
@@ -20,6 +21,7 @@ import time
 import studio_media as media
 from studio_episode_run import wan_master
 from studio_pipeline import estimate, submit, video_settings
+from studio_rescue import label_new
 from studio_production import Rejected, check_disk, folder, project, require, upload, wait_result
 
 GROUP = re.compile(r'E([1-9]\d*-[1-9]\d*)-S(\d{2,4})-(30s|V2-45s|45s)-G(\d{2,4})', re.ASCII)
@@ -100,7 +102,15 @@ def _sources(runner, ep, limit=30):
                     and path.resolve().is_relative_to(root)):
                 continue
             out[gid] = dict(id=gid, job=job, scene=scene, group=group, plan=plan, limit=limit, legacy=legacy,
-                            path=path.resolve(), sha=result.get('sha256') or checked.get('sha'))
+                            path=path.resolve(), sha=result.get('sha256') or checked.get('sha'), film=gid, version=1)
+    # The same scene made again. It keeps the plan of its first version, so shot numbers match.
+    for take in _pickups(runner,ep,limit):
+        base = out.get(take['source'])
+        path = root/'추가 샷'/f"{take['id']}_{take['job']}.mp4"
+        if take['num']==0 and take['status']=='done' and base and not base['legacy'] and path.is_file():
+            plan = base['plan'] if base['plan'].get('finalPrompt') else dict(base['plan'],prompt=take['prompt'])
+            out[take['id']] = dict(base,id=take['id'],job=take['job'],path=path.resolve(),sha=None,plan=plan,
+                                   version=int(take['id'].rpartition('-ALT')[2]))
     return out
 
 
@@ -111,7 +121,7 @@ def _pickups(runner, ep, limit=30):
         if not _table(db, 'studio_pickups'):
             return []
         version = 'V2-45s' if limit == 45 else '30s'
-        rows = db.execute("""SELECT id,job,source,num,status,cost,prompt FROM studio_pickups
+        rows = db.execute("""SELECT id,job,source,num,status,cost,prompt,start,end FROM studio_pickups
                              WHERE episode=? AND source LIKE ? ORDER BY rowid""", (ep, f'E{ep}-S%-{version}-G%'))
         result = [dict(row) for row in rows]
         if not runner.state['busy']:
@@ -120,6 +130,94 @@ def _pickups(runner, ep, limit=30):
                     line.update(status='failed',error='기존 결과만 다시 가져올 수 있습니다.' if line['job']
                                 else '제출 여부 확인 전 중복 생성을 차단했습니다.')
         return result
+
+
+def _clips(runner, ep, limit=30):
+    """Finished extra takes that are on this computer, by take ID."""
+    if not runner.output:
+        return {}
+    root = runner.output / '추가 샷'
+    return {p['id']:dict(id=p['id'],job=p['job'],source=p['source'],num=p['num'],path=root/f"{p['id']}_{p['job']}.mp4",
+                         sha=None,legacy=False,start=0.,end=(p['end'] or 0)-(p['start'] or 0))
+            for p in _pickups(runner,ep,limit)
+            if p['num'] and p['status']=='done' and p['job'] and (root/f"{p['id']}_{p['job']}.mp4").is_file()}
+
+
+def _picks(runner, ep, limit=30):
+    """The version and take the user chose for each scripted shot. No row means the first version."""
+    if not runner.ledger.path.is_file():
+        return []
+    with runner.ledger.connect() as db:
+        if not _table(db, 'studio_takes'):
+            return []
+        version = 'V2-45s' if limit == 45 else '30s'
+        return [dict(r) for r in db.execute("""SELECT film,shot,source,job,num,take,start,end FROM studio_takes
+                                               WHERE film LIKE ?""", (f'E{ep}-S%-{version}-G%',))]
+
+
+def _resolve(item, sources, clips):
+    """Check one requested piece of footage and return its file and range."""
+    require(isinstance(item,dict), '샷 정보를 확인하세요.')
+    source, num, take = sources.get(item.get('id')), item.get('num'), item.get('take') or ''
+    require(source and not source['legacy'] and item.get('job')==source['job'], '원본이 바뀌었습니다. 영상 목록을 다시 여세요.')
+    shots = _shots(source)
+    require(type(num) is int and 1<=num<=len(shots) and item.get('film')==source['film']
+            and item.get('shot')==shots[num-1]['planNum'], '원본과 샷 번호를 확인하세요.')
+    clip = source
+    start, end = shots[num-1]['start'], shots[num-1]['end']
+    if take:
+        clip = clips.get(take)
+        require(clip and (clip['source'],clip['num'])==(source['id'],num), '이 샷의 완료된 테이크를 선택하세요.')
+        start, end = 0, clip['end']
+    length = _timeline(clip)[0][-1]
+    a, b = item.get('start'), item.get('end')
+    start, end = start if a is None else a, min(end,length) if b is None else b
+    require(_number(start) and _number(end) and 0<=start and end<=length+.05 and end-start>=.05,
+            '사용할 구간은 영상 안에서 0.05초 이상으로 지정하세요.')
+    return source, dict(clip,start=start,end=end)
+
+
+def _cut(sources, clips, picks):
+    """Footage now in the cut: film ID to [(scripted shot, source ID, shot number, clip)] in story order."""
+    films = {}
+    for s in sources.values():
+        if s['version']==1 and not s['legacy']:
+            films[s['id']] = {x['planNum']:(x['planNum'],s['id'],x['num'],dict(s,start=x['start'],end=x['end'])) for x in _shots(s)}
+    for r in picks:
+        rows = films.get(r['film'])
+        if rows is None:
+            continue
+        if not r['source']:
+            rows.pop(r['shot'],None)
+            continue
+        try:
+            source, clip = _resolve(dict(r,id=r['source']),sources,clips)
+        except ValueError:                # The file is gone or was replaced. Show the first version again.
+            continue
+        rows[r['shot']] = (r['shot'],source['id'],r['num'],clip)
+    return {film:[rows[n] for n in sorted(rows)] for film,rows in films.items()}
+
+
+def _pick(runner, body):
+    """Remember what to use for each shot. Files are never changed."""
+    ep, limit, items = _episode(body), _limit(body), body.get('items')
+    require(isinstance(items,list) and 1<=len(items)<=300, '사용할 샷을 확인하세요.')
+    sources, clips, rows = _sources(runner,ep,limit), _clips(runner,ep,limit), []
+    for item in items:
+        if isinstance(item,dict) and item.get('id')=='':
+            # A whole version was chosen, and this shot is not separate in it.
+            film = sources.get(item.get('film'))
+            require(film and film['version']==1 and type(item.get('shot')) is int, '원본과 샷 번호를 확인하세요.')
+            rows.append((film['id'],item['shot'],'','',0,'',None,None,time.time_ns()))
+            continue
+        source, clip = _resolve(item,sources,clips)
+        rows.append((source['film'],item['shot'],source['id'],source['job'],item['num'],item.get('take') or '',
+                     clip['start'],clip['end'],time.time_ns()))
+    with runner.ledger.connect() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS studio_takes(film TEXT, shot INTEGER, source TEXT NOT NULL, job TEXT NOT NULL,
+                      num INTEGER NOT NULL, take TEXT NOT NULL, start REAL, end REAL, updated INTEGER, PRIMARY KEY(film,shot))""")
+        db.executemany('INSERT OR REPLACE INTO studio_takes VALUES(?,?,?,?,?,?,?,?,?)',rows)
+    return dict(picks=_picks(runner,ep,limit))
 
 
 @lru_cache(maxsize=128)
@@ -173,6 +271,20 @@ def _align(edges, plan):
     return [plan[i] for i in indices]
 
 
+def _shots(source):
+    """One row per scripted shot. Extra cuts the model added stay inside the shot they belong to."""
+    times, cuts = _timeline(source)
+    plan = _align([times[i] for i in cuts],source['plan']['shots'])
+    rows = []
+    for planned, left, right in zip(plan, cuts, cuts[1:]):
+        start, end = round(times[left],6), round(times[right],6)
+        if rows and rows[-1]['planNum']==planned['num']:
+            rows[-1].update(end=end,seconds=round(end-rows[-1]['start'],6))
+        else:
+            rows.append(dict(num=len(rows)+1,planNum=planned['num'],start=start,end=end,seconds=round(end-start,6)))
+    return rows
+
+
 def _video(source):
     if source['legacy']:
         # These files have no selectable shots. Probe the stream without
@@ -183,16 +295,10 @@ def _video(source):
                     fps=round(meta.get('frames',0)/meta['duration'],4))
     # Align extra generated cuts to their nearest planned neighbors. Never drop
     # actual footage when planned and observed cut counts differ.
-    times, cuts = _timeline(source)
-    plan = _align([times[i] for i in cuts],source['plan']['shots'])
-    rows = []
-    for i, (left, right) in enumerate(zip(cuts, cuts[1:])):
-        start, end = times[left], times[right]
-        planned = plan[i]
-        rows.append(dict(num=i+1, planNum=planned['num'], start=round(start,6),
-                         end=round(end,6), seconds=round(end-start,6)))
+    times, _ = _timeline(source)
     return dict(id=source['id'], job=source['job'], scene=source['scene'], group=source['group'], legacy=False,
-                duration=times[-1], fps=round((len(times)-1)/times[-1],4), shots=rows)
+                film=source['film'], version=source['version'],
+                duration=times[-1], fps=round((len(times)-1)/times[-1],4), shots=_shots(source))
 
 
 def _catalog(runner, ep, limit=30):
@@ -207,7 +313,7 @@ def _catalog(runner, ep, limit=30):
                 unavailable.append(source['id'])
     require(not unavailable or videos, '이 PC에서 원본을 읽을 수 없습니다. 파일과 FFmpeg를 확인하세요.')
     return dict(limit=limit, model=video_settings(limit)['model'], videos=videos,
-                pickups=_pickups(runner, ep, limit), unavailable=unavailable)
+                pickups=_pickups(runner, ep, limit), picks=_picks(runner, ep, limit), unavailable=unavailable)
 
 
 def _frame(source, index):
@@ -230,7 +336,7 @@ def _interval(source, shot, item, sources):
     lo, hi = (min(range(len(times)),key=lambda i: abs(times[i]-x)) for x in (a,b))
     require(lo < hi, '선택 구간에 영상 프레임이 없습니다.')
     neighbors = {x['group']:x for x in sources.values()
-                 if x['scene']==source['scene'] and x['limit']==limit and not x['legacy']}
+                 if x['scene']==source['scene'] and x['limit']==limit and not x['legacy'] and x.get('version',1)==1}
     refs = []
     if lo > 0:
         refs.append(('previous',source['id'],lo-1))
@@ -243,6 +349,31 @@ def _interval(source, shot, item, sources):
     if not refs:
         refs = [('first',source['id'],lo), ('last',source['id'],hi-1)]
     return times[lo], times[hi], refs
+
+
+def _nearest(times, t):
+    return min(range(len(times)),key=lambda i:abs(times[i]-t))
+
+
+def _beside(refs, source, shot, sources, cut):
+    """Join the footage in the cut next door. It may come from another version or a later take."""
+    out, before = [], None
+    for role,gid,index in refs:
+        if role in ('previous','next'):
+            rows = cut[sources[gid]['film']]
+            if gid==source['id']:
+                rows = [r for r in rows if (r[0]<shot['planNum'] if role=='previous' else r[0]>shot['planNum'])]
+            near = rows[-1 if role=='previous' else 0] if rows else None
+            if near and role=='previous':
+                before = (sources[gid]['film'],*near[:3])
+            if near and near[3]['id']!=gid:
+                clip = near[3]
+                times = _timeline(clip)[0]
+                gid = clip['id']
+                index = (max(0,_nearest(times,clip['end'])-1) if role=='previous'
+                         else min(len(times)-2,_nearest(times,clip['start'])))
+        out.append((role,gid,index))
+    return out, before
 
 
 def _duration_range(hf, limit=30):
@@ -395,37 +526,56 @@ def _quote(runner, body):
         require(key not in locked, '이 샷의 앞선 추가 제작 결과를 먼저 확인하세요.')
         require(key not in seen, '같은 샷을 두 번 선택했습니다.')
         seen.add(key)
-        shots = _video(source)['shots']
+        if item['num']==0:
+            # The whole scene again, exactly as first submitted.
+            require(source['version']==1 and type(source['plan'].get('seconds')) is int, '이 영상은 전체를 다시 뽑을 수 없습니다.')
+            ordered.append((source,dict(num=0,planNum=0),item,0,source['plan']['seconds'],[]))
+            continue
+        shots = _shots(source)
         require(1<=item['num']<=len(shots), '원본에서 샷을 찾을 수 없습니다.')
         shot = shots[item['num']-1]
         start,end,refs = _interval(source,shot,item,sources)
         ordered.append((source,shot,item,start,end,refs))
     # Neighbours are made in story order, so one can start from the new clip before it.
-    ordered.sort(key=lambda x:(x[0]['scene'],x[0]['group'],x[3]))
-    ends = {}
-    for source,shot,item,start,end,refs in ordered:
-        times = _timeline(source)[0]
-        ends[source['id'],min(range(len(times)),key=lambda i:abs(times[i]-end))-1] = (source['id'],shot['num'])
+    ordered.sort(key=lambda x:(x[0]['scene'],x[0]['group'],x[1]['planNum'],x[0]['version']))
+    clips = _clips(runner,ep,limit)
+    cut = _cut(sources,clips,_picks(runner,ep,limit))
+    files = {**sources,**clips}
+    batch = {}
+    for source,shot,*_ in ordered:
+        batch.setdefault((source['film'],shot['planNum']),[]).append((source['id'],shot['num']))
     specs, prices, hashes = [], {}, {}
     check_disk(runner.output)
     with runner.connector() as hf:
         project(hf,runner.scope)
         minimum,maximum = _duration_range(hf, limit)
         for source,shot,item,start,end,refs in ordered:
+            refs, before = _beside(refs,source,shot,sources,cut)
+            fresh = batch.get(before[:2],[]) if before else []
+            after = before[2:] if before and before[2:] in fresh else fresh[-1] if fresh else None
             seconds=max(minimum,math.ceil(end-start-1e-5))
             require(seconds<=maximum, f'생성 길이는 {maximum}초 이내로 선택하세요.')
             for gid in [source['id']]+[ref[1] for ref in refs]:
                 if gid not in hashes:
-                    checksum = media._sha(sources[gid]['path'])
-                    require(not sources[gid]['sha'] or sources[gid]['sha']==checksum, '원본이 생성 기록과 다릅니다.')
-                    hashes[gid] = (sources[gid]['job'],checksum)
+                    checksum = media._sha(files[gid]['path'])
+                    require(not files[gid]['sha'] or files[gid]['sha']==checksum, '원본이 생성 기록과 다릅니다.')
+                    hashes[gid] = (files[gid]['job'],checksum)
+            if not shot['num']:
+                plan, note, custom = source['plan'], item.get('note',''), item.get('prompt','')
+                require(isinstance(note,str) and len(note)<=1000 and isinstance(custom,str) and len(custom)<=16000,
+                        '메모는 1,000자, 프롬프트는 16,000자 이내로 작성하세요.')
+                prompt = custom.strip() or (plan.get('finalPrompt') or plan['prompt'])+(f"\n\nDirector's note: {note.strip()}" if note.strip() else '')
+                tracks = plan.get('mediaIds',[])
+                price = estimate(hf,'video',dict(settings,duration=seconds,prompt=prompt,medias=tracks))[0]
+                specs.append(dict(line=dict(id=source['id'],num=0,prompt=prompt,seconds=seconds,cost=price,frames=len(tracks),
+                                            frameRoles=[],start=0,end=seconds),refs=[],tracks=tracks,after=None))
+                continue
             if seconds not in prices:
                 prices[seconds] = estimate(hf,'video',dict(settings,duration=seconds))[0]
             roles = [r[0] for r in refs]
             prompt, tracks = _prompt(source,shot,item,seconds,end-start,roles)
             line = dict(id=source['id'],num=shot['num'],prompt=prompt,seconds=seconds,cost=prices[seconds],
                         frames=len(roles),frameRoles=roles,start=round(start,6),end=round(end,6))
-            after = next((ends.get((gid,index)) for role,gid,index in refs if role=='previous'),None)
             specs.append(dict(line=line,refs=refs,tracks=tracks,after=after))
     total = round(sum(spec['line']['cost'] for spec in specs),6)
     ticket = secrets.token_urlsafe(32)
@@ -448,7 +598,8 @@ def _locked(runner, ep, limit):
 
 def _claim(runner, ep, line, source, amount):
     # Commit BEFORE calling generate_video. Ambiguous submissions stay locked.
-    base = f"{line['id']}-SH{line['num']:02d}-ADD"
+    whole = not line['num']
+    base = line['id']+'-ALT' if whole else f"{line['id']}-SH{line['num']:02d}-ADD"
     try:
         with runner.ledger.connect() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS studio_pickups(
@@ -462,7 +613,7 @@ def _claim(runner, ep, line, source, amount):
                 db.execute(made.replace('UNIQUE(origin_job,num)','').rstrip(') \n').rstrip(',')+')')
                 db.execute('INSERT INTO studio_pickups SELECT * FROM studio_pickups_single ORDER BY rowid')
             count = db.execute('SELECT count(*) FROM studio_pickups WHERE source=? AND num=?',(line['id'],line['num'])).fetchone()[0]
-            pid = base + (str(count+1) if count else '')
+            pid = base + (str(count+2) if whole else str(count+1) if count else '')
             db.execute("""INSERT INTO studio_pickups(id,episode,source,origin_job,num,status,cost,prompt,start,end)
                             VALUES(?,?,?,?,?,'waiting',?,?,?,?)""",
                        (pid,ep,line['id'],source['job'],line['num'],amount,line['prompt'],line['start'],line['end']))
@@ -502,11 +653,12 @@ def _produce(runner,quote):
     settings = video_settings(limit)
     require(quote['model']==settings['model'], '견적의 모델을 확인하세요.')
     sources = _sources(runner,ep,limit)
+    files = {**sources,**_clips(runner,ep,limit)}
     for gid,(job,sha) in quote['hashes'].items():
-        require(gid in sources and not sources[gid]['legacy'] and sources[gid]['job']==job
-                and media._sha(sources[gid]['path'])==sha,
+        require(gid in files and not files[gid]['legacy'] and files[gid]['job']==job
+                and media._sha(files[gid]['path'])==sha,
                 '승인한 원본 파일이 변경되어 추가 제작을 중단했습니다.')
-    spent, made, refused = 0, {}, []
+    spent, made, refused, remade = 0, {}, [], {}
     with runner.connector() as hf:
         project(hf,quote['scope'])
         minimum,maximum = _duration_range(hf, limit)
@@ -516,7 +668,8 @@ def _produce(runner,quote):
             line = spec['line']
             source = sources[line['id']]
             require(minimum<=line['seconds']<=maximum, '모델의 지원 길이가 바뀌었습니다. 견적을 다시 확인하세요.')
-            runner.update(current=line['id'],message=f"추가 샷 {line['num']} · 연결 프레임 준비 중")
+            title = f"샷 {line['num']} 새 테이크" if line['num'] else f"S#{source['scene']} 전체 다시 뽑기"
+            runner.update(current=line['id'],message=title+' · 준비 중')
             target = folder(hf,quote['scope'],'S#'+str(source['scene']),root,create=True)
             require(target and (not source['plan'].get('target') or target==source['plan']['target']),
                     '원본이 생성된 씬 폴더가 변경되었습니다. 확인하세요.')
@@ -524,14 +677,16 @@ def _produce(runner,quote):
             for role,gid,index in spec['refs']:
                 fresh = made.get(spec.get('after')) if role=='previous' else None
                 if fresh:
-                    data = _frame(dict(path=fresh),len(_timeline(dict(path=fresh))[0])-2)
+                    # Only the shot's own length is used; the rest of a minimum-length clip is a held pose.
+                    clip, length = fresh
+                    data = _frame(dict(path=clip),max(0,_nearest(_timeline(dict(path=clip))[0],length)-1))
                 else:
-                    data = _frame(sources[gid],index)
+                    data = _frame(files[gid],index)
                 asset = dict(source=data,sha=hashlib.sha256(data).hexdigest(),
                              name=f"{line['id']}_SH{line['num']:02d}_{role}.png",kind='image')
                 refs.append(dict(role='image',value=upload(hf,quote['scope'],asset)))
             params = dict(settings,duration=line['seconds'],prompt=line['prompt'],
-                          folder_id=target,medias=refs+spec['tracks'])
+                          folder_id=target,medias=refs+[dict(m,value=remade.get(m['value'],m['value'])) for m in spec['tracks']])
             runner.checkpoint()
             amount,ref = estimate(hf,'video',params)
             require(amount<=line['cost'] and round(spent+amount,6)<=quote['total'],
@@ -544,12 +699,18 @@ def _produce(runner,quote):
                 if (ep,limit) in runner.credit_caps:
                     runner.credit_caps[ep,limit] = round(runner.credit_caps[ep,limit]-amount,6)
             spent=round(spent+amount,6)
-            runner.update(cost=spent,message=f"추가 샷 {line['num']} · 영상 생성 중")
+            runner.update(cost=spent,message=title+' · 영상 생성 중')
             try:
                 job = submit(hf,'video',params,ref)
                 _mark(runner,pid,'working',job['id'])
                 require(job.get('folder_id') in (None,target), '추가 샷이 저장된 씬 폴더를 확인하세요.')
-                made[line['id'],line['num']] = _collect(runner,hf,pid,job['id'])
+                if not line['num']:
+                    # Name it, so recovery on another computer never takes it for the first version.
+                    label_new(hf,quote['scope'],dict(id=pid,target=target,model=settings['model']),job['id'])
+                clip = _collect(runner,hf,pid,job['id'])
+                made[line['id'],line['num']] = (clip,line['end']-line['start'])
+                if not line['num']:
+                    remade[source['job']] = job['id']   # The next film of this scene continues the new one.
             except Rejected:
                 # Confirmed: no video will come. The other approved shots still go on.
                 refused.append(pid)
@@ -587,15 +748,16 @@ def _start(runner,body):
     return dict(started=True,limit=limit,model=q['model'])
 
 
-def _video_response(runner,body):
+def _locate(runner,body):
     limit = _limit(body)
     gid, job = body.get('id'),body.get('job')
     require(isinstance(gid,str) and isinstance(job,str) and JOB.fullmatch(job), '영상 번호를 확인하세요.')
     base = gid.partition('-SH')[0]
-    match = GROUP.fullmatch(base)
+    alt = re.search(r'-ALT\d+$',base,re.ASCII)
+    match = GROUP.fullmatch(base[:alt.start()] if alt else base)
     require(match and match[3].endswith(f'{limit}s') and body.get('episode',match[1])==match[1],
             '원본 영상 번호를 확인하세요.')
-    if gid==base:
+    if gid==base and not alt:
         src = _sources(runner,match[1],limit).get(base)
         require(src and src['job']==job,'원본 영상을 찾을 수 없습니다.')
         target = src['path']
@@ -603,7 +765,7 @@ def _video_response(runner,body):
             require(media._sha(target)==src['sha'], '원본이 생성 기록과 다릅니다.')
     else:
         row = next((x for x in _pickups(runner,match[1],limit) if x['id']==gid and x['job']==job),None)
-        require(row and re.fullmatch(re.escape(base)+r'-SH\d+-ADD\d*',gid), '추가 샷을 찾을 수 없습니다.')
+        require(row and (gid==base or re.fullmatch(re.escape(base)+r'-SH\d+-ADD\d*',gid)), '추가 샷을 찾을 수 없습니다.')
         target = runner.output/'추가 샷'/f'{gid}_{job}.mp4'
         if not target.is_file() or row['status']!='done':
             require(not runner.state['busy'],'추가 샷을 준비하고 있습니다.')
@@ -611,8 +773,69 @@ def _video_response(runner,body):
                 project(hf,runner.scope)
                 target = _collect(runner,hf,gid,job)
     require(target.resolve().is_relative_to(runner.output.resolve()),'영상 저장 경로를 확인하세요.')
-    return FileResponse(target,media_type='video/mp4',
+    return target
+
+
+def _video_response(runner,body):
+    return FileResponse(_locate(runner,body),media_type='video/mp4',
                         headers={'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'})
+
+
+@lru_cache(maxsize=512)
+def _thumb(path, size, modified, at):
+    proc = subprocess.run(['ffmpeg','-v','error','-ss',f'{at:.3f}',*media._INPUT,path,'-map','0:v:0','-frames:v','1',
+                           '-vf','scale=320:-2','-an','-c:v','mjpeg','-q:v','5','-f','image2pipe','-'],
+                          stdin=subprocess.DEVNULL,capture_output=True,timeout=60,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    require(proc.returncode==0 and proc.stdout.startswith(b'\xff\xd8'),'미리보기 그림을 만들지 못했습니다.')
+    return 'data:image/jpeg;base64,'+base64.b64encode(proc.stdout).decode('ascii')
+
+
+def _still(runner,body):
+    at = body.get('at')
+    require(_number(at) and 0<=at<=120,'미리보기 시각을 확인하세요.')
+    path = _locate(runner,body)
+    stat = path.stat()
+    return dict(image=_thumb(path,stat.st_size,stat.st_mtime_ns,round(at,2)))
+
+
+def _export(runner,body):
+    """Cut the chosen takes into numbered files in a new folder. Originals and earlier exports stay."""
+    ep, limit, items = _episode(body), _limit(body), body.get('items')
+    require(isinstance(items,list) and 1<=len(items)<=300, '내보낼 샷을 확인하세요.')
+    require(runner.output,'영상 저장 폴더를 먼저 설정하세요.')
+    sources, clips = _sources(runner,ep,limit), _clips(runner,ep,limit)
+    jobs, seen = [], set()
+    for item in items:
+        source, clip = _resolve(item,sources,clips)
+        slot = (source['film'],item['shot'])
+        require(slot not in seen, '같은 샷을 두 번 선택했습니다.')
+        seen.add(slot)
+        take = int(clip['id'].rpartition('-ADD')[2] or 1)+1 if item.get('take') else 1
+        times = _timeline(clip)[0]
+        lo, hi = _nearest(times,clip['start']), _nearest(times,clip['end'])
+        require(lo<hi,'내보낼 구간에 영상 프레임이 없습니다.')
+        jobs.append((source['scene'],source['group'],item['shot'],source['version'],take,clip['path'],lo,hi,times[lo],times[hi]))
+    jobs.sort()
+    check_disk(runner.output)
+    root = runner.output/'고른 샷'
+    root.mkdir(exist_ok=True)
+    require(root.resolve().parent==runner.output.resolve(),'저장 위치를 확인하세요.')
+    target = root/f"{ep}화_{limit}초_{time.strftime('%Y%m%d-%H%M%S')}"
+    require(not target.exists(),'방금 내보냈습니다. 잠시 후 다시 누르세요.')
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        part = Path(tmp)/'shots'
+        part.mkdir()
+        def cut(entry):
+            order,(scene,group,num,version,take,path,lo,hi,start,end) = entry
+            name = f'{order:03d}_{ep}_S{scene:02d}_G{group:02d}_SH{num:02d}_V{version}_T{take}.mp4'
+            meta = media._probe(path)
+            media._encode(path,part/name,lo,hi,start,end,meta['audio'],name[:-4],color=meta['color'])
+            media._validate_clip(part/name,name[:-4],hi-lo,meta['audio'])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(cut,enumerate(jobs,1)))
+        part.rename(target)
+    return dict(folder=str(target),count=len(jobs))
 
 
 def handle(runner,action,body):
@@ -625,5 +848,11 @@ def handle(runner,action,body):
         return _start(runner,body)
     if action=='pickupVideo':
         return _video_response(runner,body)
+    if action=='pickupPick':
+        return _pick(runner,body)
+    if action=='pickupStill':
+        return _still(runner,body)
+    if action=='pickupExport':
+        return _export(runner,body)
     raise ValueError('지원하지 않는 영상 요청입니다.')
 

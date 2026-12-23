@@ -133,7 +133,7 @@ def make_app(runner, port=PORT):
             return await dispatch(req)
         action = req.path_params['action']
         if req.headers.get('host') != host or action not in RESCUE | {
-                'session','status','stop','direction','pickupList','pickupQuote','pickupStart','pickupVideo','configure','attachment','prepare','voices','cast','location',
+                'session','status','stop','direction','pickupList','pickupQuote','pickupStart','pickupVideo','pickupPick','pickupStill','pickupExport','configure','attachment','prepare','voices','cast','location',
                 'reference','approve','video','discard','resume','edits'}:
             return PlainTextResponse('Forbidden', 403)
         headers = {'Access-Control-Allow-Origin': pages, 'Vary': 'Origin',
@@ -178,7 +178,7 @@ def make_app(runner, port=PORT):
                 require(isinstance(body,dict), '요청을 확인하세요.')
                 import studio_rescue
                 result = await run_in_threadpool(studio_rescue.handle, runner, action, body)
-            elif action in ('direction','pickupList','pickupQuote','pickupStart','pickupVideo'):
+            elif action in ('direction','pickupList','pickupQuote','pickupStart','pickupVideo','pickupPick','pickupStill','pickupExport'):
                 require(req.headers.get('origin') == origin, '요청 출처를 확인하세요.')
                 body = await req.json()
                 require(isinstance(body,dict), '요청을 확인하세요.')

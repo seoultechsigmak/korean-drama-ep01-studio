@@ -14,6 +14,7 @@ from studio_pipeline import Pipeline, estimate, submit, video_settings
 
 _GROUP = re.compile(r'E([1-9]\d*-[1-9]\d*)-S(\d{2,4})-(30s|V2-45s)-G(\d{2,4})')
 _NAMED = re.compile(_GROUP.pattern + r'(?:-R\d+)?(?!\d|-R\d)')
+_REMADE = re.compile(r'-G\d+-ALT\d+')
 _REJECTED = {'nsfw', 'ip_detected', 'failed', 'canceled'}
 _CHANGED = '제작 기록이 바뀌었습니다. 영상을 다시 확인하세요.'
 
@@ -54,7 +55,8 @@ def folder_jobs(hf, scope, target, model):
                     and re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', row.get('item_id') or '')):
                 rows[row['item_id']] = row
         if not page.get('has_more'):
-            return list(rows.values())
+            # A scene made again on purpose is never a candidate for the first version.
+            return [r for r in rows.values() if not _REMADE.search(r.get('name') or '')]
         cursor = page.get('cursor')
         _check(cursor and cursor not in seen, '씬 영상 목록을 끝까지 읽을 수 없습니다.')
         seen.add(cursor)
