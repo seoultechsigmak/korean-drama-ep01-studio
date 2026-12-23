@@ -88,6 +88,7 @@ body .layout>aside{top:0;background:#f6f8f8;padding:24px 17px;border-right:1px s
 .board-caption strong{font-size:14px;font-weight:650;margin:4px 0}
 .board-caption p,.board-caption small{font-size:13px;color:var(--muted);margin:0}
 .board-caption small{-webkit-line-clamp:1}
+.board-caption p+strong,.board-caption strong+strong{margin-top:10px}
 .board-tile:hover .board-caption strong{color:#097354;text-decoration:underline}
 .prompt-card .scene-name{margin:3px 0;color:var(--muted)}
 #prompt-list .prompt-card{padding:18px 0;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}

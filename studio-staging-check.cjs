@@ -200,7 +200,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3']){
       if(!note.includes('hold camera')&&!camera.path)assert.ok(note.includes('yaw '+camera.yaw+'°'),note);
     }
     if(k==='2-1'&&p.scene===2&&p.sequence===1){
-      assert.match(p.prompt,/yaw 0° pitch 21° FOV 56°/);
+      assert.match(p.prompt,/yaw 0° pitch 7° FOV 56°/);
       assert.equal(entries[5].cut.number,6);
       assert.match(p.prompt,/^#6 .*라떼 직원 right hand .*→아델 right hand/m);
       assert.match(p.prompt,/직원 \(3.56,4.93\)→\(4.54,4.49\)/);

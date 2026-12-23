@@ -1486,7 +1486,7 @@
             compareButton.setAttribute('aria-pressed',String(!!comparing));
             photoButton.setAttribute('aria-pressed',String(!!photo));
             if(comparing){
-                referenceLabel.textContent='앞 컷 '+previous.number+' · 마지막 화면';
+                referenceLabel.textContent='앞 컷 '+cutNumber(previous)+' · 마지막 화면';
                 last.setAttribute('aria-label',referenceLabel.textContent);
                 drawStill(last,scenes.get(previous.sceneId),previous,.999);
             } else if(photo) {
@@ -1533,15 +1533,20 @@
             renderFrame(ctx, scenes.get(current.sceneId), current, progress, { width, height });
         }
 
+        // Held panels belong to the cut whose camera they keep.
+        function cutNumber(cut) {
+            const mine = [...cuts.values()].filter(c => c.sceneId === cut.sceneId);
+            return mine.some(c => c.camera.held) ? mine.slice(0,mine.indexOf(cut)+1).filter((c,i) => !i || !c.camera.held).length : cut.number;
+        }
         function show(shotId, amount = 0) {
             const next = cuts.get(shotId);
             if (destroyed || !next) return;
             if (current !== next) {
                 const scene = scenes.get(next.sceneId);
-                sceneInfo.textContent = [scene?.title, next.number ? "컷 " + next.number : "",
+                sceneInfo.textContent = [scene?.title, next.number ? "컷 " + cutNumber(next) : "",
                     scene?.stage?.directed ? next.camera?.framing : ""].filter(Boolean).join(" · ");
                 canvas.dataset.shot = next.id;
-                currentLabel.textContent='현재 컷 '+next.number+' · '+(next.camera.framing||'프리비즈');
+                currentLabel.textContent='현재 컷 '+cutNumber(next)+' · '+(next.camera.framing||'프리비즈');
                 const index=order.indexOf(next.id);
                 prev.disabled=!jump||index<=0;
                 nextButton.disabled=!jump||index>=order.length-1;

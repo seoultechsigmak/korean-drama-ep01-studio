@@ -128,7 +128,7 @@ function compare(k,limit,layout) {
       assert.ok(images(previous).every(key=>carried.has(key)),id+' missing earlier image');
     }
   });
-  if(layout==='groups'&&k==='2-1')assert.equal(after.reduce((n,p)=>n+p.previsAudit.checkpoints,0),106,label);
+  if(layout==='groups'&&k==='2-1')assert.equal(after.reduce((n,p)=>n+p.previsAudit.checkpoints,0),105,label);
   return after;
 }
 

@@ -497,7 +497,7 @@
       'Pick up the invitation already in progress. Let the two rims meet once and separate under control. 시우 watches the exchange. 트랑 is watching 시우.',
       '트랑 guides a viewer through the café photograph. Match every name to one face and keep the print steady under the pointing finger. Finish the address before reaching for the recording control.'
     ]],
-    '2-1': ['853c62e4', [16,13,13,16,5,14,9,16,14,14,13,4], [
+    '2-1': ['853c62e4', [16,13,13,15,6,14,9,16,14,14,13,4], [
       '나디아 tries to identify what 트랑 is unpacking. Follow the dropped case to its contents before the next question. When the watch is claimed, 아델 keeps one end of the strap supported until 나디아 grips the other end.',
       'Begin with the watch already in 나디아’s right hand. 아델 tests what belongs to whom by pointing from the hat to the bag and phone. Let the owners answer without moving the bag off the chair or lifting the phone off its stand.',
       'The server checks who ordered each drink. 아델 claims the latte. 나디아 rejects the tea and 트랑 claims it, redirecting the handoff. Let 아델 notice the watch across the café only after the drinks are settled.',

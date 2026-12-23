@@ -522,7 +522,7 @@
       mode,framing,en,held:false,subjectIds:targets.map(t=>t.id),targetX:round(opt.targetX??targetX),
       targetY:round(opt.targetY??targetY),targetZ:round(opt.targetZ??targetZ),
       span:round(span),yaw:round(yaw),pitch:opt.pitch??pitch,fov:opt.fov??fov,zoom:1,
-      motion:'static',track:false,overlay:false,
+      motion:opt.motion??'static',track:false,overlay:false,...(opt.lockFrame&&{lockFrame:true}),
     };
   }
 
@@ -549,7 +549,7 @@
   function alignCameras(cuts,axisYaw,beats,orders=null) {
     const shots=[],locked=new Set();
     for(const [i,c] of cuts.entries()){
-      if(beats[i][3]?.lockYaw)locked.add(c);
+      if(beats[i][3]?.lockYaw||beats[i][3]?.lockFrame)locked.add(c);
       if(!c.camera.held || !shots.length)shots.push([]);
       shots.at(-1).push(c);
     }
@@ -577,9 +577,9 @@
       save(shot[0],true);
       for(const cut of shot)save(cut,false);
       const candidates=[];
-      const yaws=new Set([cam.yaw,master]);
+      const yaws=new Set(cam.lockFrame?[cam.yaw]:[cam.yaw,master]);
       const range=portrait?132:84;
-      for(let d=-range;d<=range;d+=6)yaws.add(round(turn(master+d,0)));
+      if(!cam.lockFrame)for(let d=-range;d<=range;d+=6)yaws.add(round(turn(master+d,0)));
       for(const yaw of yaws){
         if(Math.abs(turn(yaw,master))>range && !(locked.has(shot[0])&&yaw===cam.yaw))continue;
         const project=optics({...cam,yaw});
@@ -602,6 +602,8 @@
           }
           return {...p,u,v,near};
         }));
+        // The director set this frame by hand, foreground and crop included.
+        if(cam.lockFrame)span=cam.span;
         let loss=(turn(yaw,cam.yaw)/38)**2+((span-cam.span)/1.5)**2;
         if(locked.has(shot[0])&&cam.yaw!==yaw)loss+=1e5;
         if(mode==='insert')loss+=(turn(yaw,master)/36)**2;
@@ -653,7 +655,7 @@
         let prior, best=index?Infinity:0;
         for(const prev of previous){
           const delta=Math.abs(turn(yaw,prev.yaw));
-          if(delta>86)continue;
+          if(delta>86 && !cam.lockFrame)continue;
           let cost=prev.cost+(Math.max(0,delta-46)/21)**2;
           if(cost>=best)continue;
           // A shared pair must retain its actual projected left/right order,
@@ -707,7 +709,7 @@
       let required=0;
       for(const cut of setup){
         const cam=cut.camera;
-        if(cam.path || cam.distance!=null || !Number.isFinite(cam.span))continue;
+        if(cam.lockFrame || cam.path || cam.distance!=null || !Number.isFinite(cam.span))continue;
         const project=optics(cam),zoom=(cam.zoom||1)*(/push|pull/.test(cam.motion)?1.08:1);
         const include=(x,y,z,pad=.065)=>{
           const {u,v,near}=project(x,y,z);

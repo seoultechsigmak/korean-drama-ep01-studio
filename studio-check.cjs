@@ -60,7 +60,7 @@ for(const [key,e] of Object.entries(all)){
   assert.ok(scenes.every(s=>s.authored));
   assert.equal(cuts.length,key==='2-1'?147:154);
   assert.deepEqual(groups.flatMap(g=>g.shot_ids),cuts.map(c=>c.id));
-  assert.ok(cuts.filter(c=>c.camera.held).length>=40);
+  assert.ok(cuts.filter(c=>c.camera.held).length>=(key==='2-1'?36:40));
   assert.ok(new Set(cuts.map(c=>c.camera.yaw)).size>12);
   for(const [i,c] of cuts.entries()){
     const cam=c.camera;

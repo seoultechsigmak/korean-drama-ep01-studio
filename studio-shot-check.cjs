@@ -26,7 +26,7 @@ require('./studio-legacy-groups.js');
 require('./studio-variants.js');
 // The desk always uses Muse 30s. Keep 2-1 on its submitted front layout.
 let groupCount = 0, shotCount = 0;
-for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':97, '2-2':106, '2-3':62})) {
+for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':112, '2-2':106, '2-3':62})) {
   const data = episodes[key];
   const groups = (key==='2-1'?StudioVariants.frontGroups:StudioVariants.groups)(data,key,30,2);
   const episode = {...data,team_prompt_groups:groups};
@@ -35,6 +35,18 @@ for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':97, '2-
   assert.deepEqual(groups.flatMap(g=>g.shot_ids),ids.flatMap(id=>id==='S06-BC002'?[id,id]:[id]),key);
   assert.ok(groups.every(g=>g.limit===30 && g.generation_seconds<=30 && g.promptVersion===2));
   if (key==='2-1')assert.deepEqual(groups.map(g=>g.shot_ids.length),[11,9,9,11,9,10,4,9,8,6,10,10,10,8,6,9,8]);
+  if (key==='2-1') {
+    // A cut is a change of camera. Two setups in a row must differ in angle, height or size.
+    // S#6 is one fixed phone take.
+    for(const [scene,n] of Object.entries({S01:24,S02:29,S03:16,S04:27,S05:14,S06:1})) {
+      const setups=data.previs_plan.cuts.filter(c=>c.sceneId==='E2-1-'+scene && !c.camera.held).map(c=>c.camera);
+      assert.equal(setups.length,n,scene);
+      for(const [i,b] of setups.entries()) if(i) {
+        const a=setups[i-1], turn=Math.abs((b.yaw-a.yaw+540)%360-180);
+        assert.ok(turn>=30 || Math.abs(b.pitch-a.pitch)>=20 || Math.max(a.span/b.span,b.span/a.span)>=1.4,'2-1 '+scene+' cut '+(i+1));
+      }
+    }
+  }
   let count = 0;
   for (const [i, group] of episode.team_prompt_groups.entries()) {
     const p = StudioShotPlan.build(episode, key, group);
@@ -60,7 +72,7 @@ for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':97, '2-
   shotCount += count;
 }
 assert.equal(groupCount, 86);
-assert.equal(shotCount, 470);
+assert.equal(shotCount, 485);
 
 const legacy = episodes['1-1'];
 const original = StudioShotPlan.build(legacy, '1-1', legacy.team_prompt_groups[0]);
@@ -135,9 +147,9 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
     }
     const approved = StudioVariants.plans(data,episode,old,old,g=>g);
     if(episode==='2-1'){
-      assert.equal(approved.flatMap(p=>p.shots).length,97);
-      assert.equal(previousJobs.flatMap(p=>p.shots).length,limit===30?97:96);
-      assert.equal(jobs.flatMap(p=>p.shots).length,limit===30?99:98);
+      assert.equal(approved.flatMap(p=>p.shots).length,112);
+      assert.equal(previousJobs.flatMap(p=>p.shots).length,limit===30?112:112);
+      assert.equal(jobs.flatMap(p=>p.shots).length,limit===30?114:112);
     }
     assert.deepEqual(old.flatMap(g=>g.shot_ids),groups.flatMap(g=>g.shot_ids));
     assert.deepEqual(old.flatMap(g=>g.text.match(/^Spoken once by .*$/gm)||[]),
@@ -219,11 +231,11 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
   }
 }
 // These totals compare the alternate layouts for migration, independent of the active desk above.
-assert.deepEqual(stats[45],{groups:57, shots:469, linked:26});
-assert.deepEqual(stats[30],{groups:87, shots:472, linked:56});
+assert.deepEqual(stats[45],{groups:57, shots:483, linked:26});
+assert.deepEqual(stats[30],{groups:87, shots:487, linked:56});
 const durations = (ep,limit,scene,api=StudioVariants.groups) => api(episodes[ep],ep,limit)
   .filter(g=>g.scene_id.endsWith('-S'+scene)).map(g=>g.generation_seconds);
-assert.deepEqual(durations('2-1',45,'01',StudioVariants.frontGroups),[41.1,36.3]);
+assert.deepEqual(durations('2-1',45,'01',StudioVariants.frontGroups),[44.4,35.1]);
 assert.deepEqual(durations('2-1',45,'06'),[42.2,12.6]);
 assert.deepEqual(durations('2-1',30,'06'),[22.6,27.3,5.9]);
 {

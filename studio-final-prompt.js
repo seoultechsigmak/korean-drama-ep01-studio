@@ -103,13 +103,30 @@
     return (props.find(([p]) => p.test(label))?.[1] || english(label))+'. Use its look only.';
   }
 
+  // Lens steps the video models read reliably, nearest to the previs lens.
+  const fov = n => [63,47,29,18].reduce((a,b) => Math.abs(b-n) < Math.abs(a-n) ? b : a);
+  // A lens at 1.1 m is a low angle on a standing person but eye level on a seated one.
+  const height = (c,seated) => {
+    const pitch = c.pitch, lens = c.lockFrame ? c.targetZ+Math.sin(pitch*Math.PI/180)*c.span/2/Math.tan(c.fov*Math.PI/360) : 2;
+    return lens < .85 ? 'camera near the floor' : lens < 1.18 && (!seated || pitch < 0) ? 'low angle from desk height' : pitch >= 40 ? 'high angle looking down' : pitch >= 12 ? 'slightly high angle' : 'eye level';
+  };
+  const sides = {L:'on the left',C:'in the centre',R:'on the right'};
+  const placed = text => {
+    const list = text.split(',').map(s => s.trim().match(/^(.+) ([LCR])$/u)).filter(Boolean);
+    return list.length > 1 ? list.map(m => capital(nameOf(m[1]))).join(', ')+' from left to right' :
+      list.map(m => capital(nameOf(m[1]))+' '+sides[m[2]]).join('');
+  };
+
   function build(p, g, edited, previs) {
     const parts = sections(edited), entries = p.refs.find(r => r.previsSheet && r.boardId === p.id).board.entries;
     if (parts.length !== entries.length) throw Error('짧은 프롬프트의 컷 수가 프리비즈와 다릅니다.');
     const scenes = [], groups = [];
+    // Screen sides printed per panel in the previs text. A held camera prints them only when they change.
+    const order = new Map([...previs.matchAll(/^#(\d+) [^\n[·]*\[([^\]]+)\]/gmu)].map(m => [+m[1],m[2].split('→')]));
     parts.forEach((s,i) => {
-      if (s.fresh || !groups.length) groups.push({start:s.start,end:s.end,mode:entries[i].cut.camera.mode,lines:[]});
-      groups.at(-1).end = s.end;
+      if (s.fresh || !groups.length) groups.push({start:s.start,camera:entries[i].cut.camera,open:order.get(i+1)?.[0],lines:[]});
+      const now = groups.at(-1);
+      now.end = s.end;now.last = entries[i].cut;now.close = order.get(i+1)?.at(-1) ?? now.close;
       groups.at(-1).lines.push(...s.lines);
     });
     const context = edited.match(/^SCENE CONTEXT\n([\s\S]*?)\n\n/mu)?.[1].split('\n').slice(2) || [];
@@ -118,21 +135,17 @@
       .filter(l => !/^(?:0\.000|인물 참조는)/u.test(l)) || [];
     // The place and starting state are stated once. Dropped lines are rules the format above already covers.
     for (const l of [...context,blocking,...korean]) if (l && !/^Opening positions/.test(l)) {const s = english(l);if (s) scenes.push(s);}
-    const side = previs.match(/^#1 [^\n[]*\[([^\]→]+)/mu)?.[1];
-    if (side) scenes.push('On screen at the start, left to right: '+side.split(',').map(s => nameOf(s.trim().replace(/ [LCR]$/,''))).join(', ')+'.');
     const held = (cut,key,seen) => cut.props.filter(q => q[key] && q[seen]).map(q => {
       const who = cut.cast.find(c => c.id === q[key])?.name;
       return who && capital(nameOf(who))+' has the '+(items[q.label] || q.label).replace(/^(?:her|his) /,'');
     }).filter(Boolean);
-    const first = entries[0].cut, last = entries.at(-1).cut;
-    const opening = held(first,'fromHolderId','fromVisible'), closing = held(last,'holderId','visible');
+    const opening = held(entries[0].cut,'fromHolderId','fromVisible');
     if (opening.length) scenes.push([...new Set(opening)].join('. ')+'.');
     const task = edited.match(/^SCENE TASK \/ (.+)$/mu)?.[1];
-    if (task) scenes.push(english(task));
     const base = new Set(g.text.replace(/\r/g,'').split('\n').map(plain));
     const used = new Set(parts.flatMap(s => s.lines.filter(l => !l.skip).map(l => l.raw)));
     const notes = edited.replace(/\r/g,'').split('\n').map(l => l.trim())
-      .filter(l => l && !base.has(plain(l)) && !used.has(l) && !/“.*”/u.test(l) && !/^(?:CUT\s|[\d.]+[–-])/.test(l));
+      .filter(l => l && !base.has(plain(l)) && !used.has(l) && !l.startsWith('SCENE TASK /') && !/“.*”/u.test(l) && !/^(?:CUT\s|[\d.]+[–-])/.test(l));
     const body = groups.map((s,i) => {
       const rows = [];
       for (const l of s.lines) {
@@ -140,17 +153,25 @@
         if (l.who) rows.push(capital(nameOf(l.who))+(l.off ? ' (off screen)' : '')+': “'+l.text+'”');
         else {const t = english(l.action);if (t && !rows.includes(t)) rows.push(t);}
       }
-      return 'Shot '+(i+1)+' ('+time(s.start)+'–'+time(s.end)+'s), '+(shots[s.mode] || 'shot')+'.\n'+rows.join('\n');
+      const c = s.camera, end = [...new Set(held(s.last,'holderId','visible'))];
+      return time(s.start)+'–'+time(s.end)+'s — '+(i ? 'HARD CUT — ' : '')+'SHOT '+(i+1)+' — '+(c.lockFrame && c.mode === 'insert' && c.span > 2 ? 'low wide detail shot' : shots[c.mode] || 'shot').toUpperCase()+
+        ', '+height(c,s.last.cast?.find(a => a.id === c.subjectIds?.[0])?.pose === 'seated')+', '+fov(c.fov)+'° FOV'+(c.motion === 'push' ? ', slow push in' : c.motion === 'pan' || c.fromTargetX != null ? ', slow pan with the action' : '')+'.\n'+
+        (s.open && c.mode !== 'insert' ? 'Opens with '+placed(s.open)+'.\n' : '')+rows.join('\n')+
+        '\nEND STATE: '+([c.mode !== 'insert' && s.close && s.close !== s.open && placed(s.close),...end].filter(Boolean).join('. ') || 'The last action rests in this framing')+'.';
     });
+    const seconds = Math.max(p.limit === 30 ? 4 : 2,Math.ceil(p.duration)), finish = groups.at(-1).end;
     return [
-      'Live-action Korean web drama, '+Math.max(p.limit === 30 ? 4 : 2,Math.ceil(p.duration))+' seconds, 16:9, '+(groups.length === 1 ? 'one unbroken shot' :
-        groups.length+' shots with a hard cut only where a new shot begins')+'. Natural speed and natural acting. Quoted lines are spoken once, in this order, by the named person only. No subtitles.',
-      p.refs.map(r => r.tag+' is '+reference(r,p,g)).join('\n'),
-      scenes.join(' '), ...body,
-      'End: '+(closing.length ? [...new Set(closing)].join('. ')+'. ' : '')+'Keep the last framing to the end while everyone stays in the moment, breathing and blinking.',
-      'Each object exists once. When it changes hands, the receiver grips it before the giver lets go. People keep their side of the frame across cuts. Clothes and objects carry no logos.',
-      'Sound: the room or outdoor sound of the place and the sounds of the actions. No music.',
-      ...(notes.length ? ["Director's notes: "+notes.join(' ')] : [])
+      'SCENE CONTEXT\nLive-action Korean web drama, '+seconds+' seconds, 16:9, natural speed. '+scenes.join(' '),
+      'ACTIVE REFERENCES\n'+p.refs.map(r => r.tag+' = '+reference(r,p,g)).join('\n'),
+      'FORMAT MODE\n'+(groups.length === 1 ? 'One continuous shot from a single camera setup, locked off unless a move is named.' :
+        'Timed multishot, '+groups.length+' shots. Cuts land only at the HARD CUT times below. Each shot is one camera setup with one lens, locked off unless a move is named. Its actions play in the listed order.'),
+      ...(task ? ['ACTING TASK\n'+english(task)+'\nEyes stay on the current partner or object, with natural blinks and breath.'] : []),
+      ...body,
+      ...(seconds-finish > .05 ? [time(finish)+'–'+time(seconds)+'s — FINAL HOLD — same framing. Everyone stays in the moment, breathing and blinking.'] : []),
+      'PHYSICS\nObjects have weight and rest on real surfaces. In a hand-over the receiver grips first, then the giver lets go.',
+      'AUDIO\nThe sound of the place and of the actions only. Each quoted line is spoken once, in this order, by the named person, in Korean.',
+      ...(notes.length ? ["DIRECTOR'S NOTES\n"+notes.join(' ')] : []),
+      'HOLD FOR THE FULL TIMELINE\nSame faces, clothes and light in every shot. One of each object, unbranded. Clean picture without subtitles or music.'
     ].join('\n\n');
   }
   root.StudioFinalPrompt = {build, sections, quotes, nameOf};

@@ -34,9 +34,10 @@ for (const limit of [30,45]) for (const k of ['1-1','1-2','2-1','2-2','2-3']) {
     const said = t => [...t.matchAll(/“([^”]*)”/g)].map(m => m[1]);
     const source = groups.find(g => g.id === id).text.split('END DIRECTION V2')[1]
       .split(/^(?:AUDIO|스타일|소리와 연기|음성·연기)/m)[0];
-    const shots = text.slice(text.indexOf('\nShot 1 ('),text.indexOf('\nEnd: '));
+    const shots = text.slice(text.indexOf(' — SHOT 1 — '),text.indexOf('\nPHYSICS\n'));
     const lines = [...shots.matchAll(/^[^\n]{1,40}?: “([^”]*)”$/gm)].map(m => m[1]);
     assert.deepEqual(lines,said(source),id + ' dialogue');
+    assert.equal([...text.matchAll(/ — SHOT \d+ — /g)].length,p.shots.length,id + ' shots');
     assert.deepEqual([...new Set(text.match(/@(?:IMAGE|AUDIO|VIDEO)\d+/g))].sort(),
       p.refs.map(r => r.tag).sort(),id + ' references');
     assert.doesNotMatch(text,/준비 필요|\.png|E0\d-S|previous approved|undefined|NaN|small smile|PREVIS|MOTION CHECKS|DIRECTION V2/,id);
