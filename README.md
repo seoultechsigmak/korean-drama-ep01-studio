@@ -2,6 +2,10 @@
 
 [공개 제작실 열기](https://seoultechsigmak.github.io/korean-drama-ep01-studio/)
 
+## Happy Wan 프롬프트
+
+[45초 프롬프트 열기](https://seoultechsigmak.github.io/korean-drama-ep01-studio/?episode=2-1&tab=prompts&limit=45)에서 **최종본 복사** 또는 **회차 전체 저장**을 사용합니다. 씬을 선택하면 해당 씬만 저장할 수 있습니다. 45초는 프롬프트 전용이며 제작과 생성 영상은 Muse Video 2.0을 사용합니다. 두 모델의 편집 내용은 따로 보관합니다.
+
 ## 7단계 제작
 
 1. **대본 업로드**로 새 회차를 열거나 기존 회차를 선택합니다.

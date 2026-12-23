@@ -115,6 +115,7 @@
     if(!root.StudioPerformance && typeof require==='function')require('./studio-performance.js');
     const director=root.StudioPerformance;
     if(!director)throw Error('버전 2 연출 자료를 다시 불러오세요.');
+    const tasks=limit===45 ? director.wanTasks(data,episode,groups) : null;
     return groups.map((g,index)=>{
       const no=data.script.scenes.findIndex(s=>s.id===g.scene_id)+1;
       const errors=[],ranges=root.StudioShotPlan.timeline(g.text,errors).ranges;
@@ -134,6 +135,22 @@
           'Use the location reference for fixed landmarks and light direction. Keep the marked subject clear of foreground edges.',
         scene||'Keep the source of light on the same world side. Let scripted sounds come from the corresponding action, below the voices.'
       ];
+      if(limit===45){
+        const seconds=Math.ceil(g.generation_seconds);
+        const cues=selected.flatMap(c=>items.get(c.id)?.dialogue||[]);
+        const speakers=list(cues.flatMap(l=>l.speakers||[l.speaker]));
+        const endAction=text(selected.at(-1)?.action||items.get(g.shot_ids.at(-1))?.content);
+        const task=tasks?.[index] || (speakers
+          ? speakers+' · Work toward the last scripted beat. Take the next cue from the partner or object that prompted it. Let each reply change how the listener approaches the next question.'
+          : 'Let the next action follow from the visible result of the previous one. Keep the subject engaged with the scripted target throughout.');
+        lines.splice(1,0,'SCENE TASK / '+task);
+        lines.push('PLAYBACK / '+seconds+'s at natural speed. Keep all listed cue times.'+
+          (seconds>g.generation_seconds?' From '+g.generation_seconds+'s to '+seconds+'s extend only the last framing, breath and room tone.':''));
+        if(groups[index-1]?.scene_id===g.scene_id)lines.push('Match the last frame of @VIDEO1 for white balance, skin exposure, shadow density and light direction. Keep the same ambience and voice distance across the join.');
+        const risk=g.motion?.level;
+        if(risk==='complex'||risk==='handoff')lines.push('Read contact in real time. Preserve the approach, weight transfer, release and resulting support whenever specified, even across a cut.');
+        if(!tasks&&endAction)lines.push('CLOSING CUE / '+endAction);
+      }
       selected.forEach((c,i)=>{
         const part=c.id===g.continuation_shot_id ? g.continuation_part : 0;
         const extra=known && !part ? text(director.beat(episode,no,c)) : '';
@@ -143,7 +160,7 @@
       const block=lines.join('\n');
       const start=g.text.search(/^(?:ACTION\s*$|CUT\s+\d+\s*\[|[\d.]+\s*[–-]\s*[\d.]+s\s*—\s*SHOT )/m);
       if(start<0)throw Error(g.id+'에서 연출 지시를 붙일 시간표가 없습니다.');
-      return {...g,promptVersion:2,text:g.text.slice(0,start)+block+'\n\n'+g.text.slice(start)};
+      return {...g,...(limit===45?{wanAuthored:!!tasks}:{}),promptVersion:2,text:g.text.slice(0,start)+block+'\n\n'+g.text.slice(start)};
     });
   }
   function validate(prompt,version){

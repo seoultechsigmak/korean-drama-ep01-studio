@@ -36,7 +36,7 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 <link rel="stylesheet" href="studio-library.css">
 <link rel="stylesheet" href="studio-previs.css?v=layout1222">
 <link rel="stylesheet" href="studio-production.css?v=direct1-direction2">
-<style>.prod-actions button[hidden]{display:none!important}#studio-status:not(:empty){margin:12px 4%;font-size:14px}#studio-status .production-bar{margin:0;padding:12px 18px}</style><link rel="stylesheet" href="studio-desk.css?v=7a"><link rel="stylesheet" href="studio-films.css?v=7a"></head><body data-ui-version="2">
+<style>.prod-actions button[hidden]{display:none!important}#studio-status:not(:empty){margin:12px 4%;font-size:14px}#studio-status .production-bar{margin:0;padding:12px 18px}</style><link rel="stylesheet" href="studio-desk.css?v=wan45c"><link rel="stylesheet" href="studio-films.css?v=7a"></head><body data-ui-version="2">
 <div id="banner" class="banner" role="status" hidden><span id="banner-text"></span><button id="reload" hidden>새로고침</button></div>
 <header><svg class="waves" viewBox="0 0 540 290" fill="none" aria-hidden="true" id="waves"></svg><div class="brand"><svg class="slate" viewBox="0 0 40 40" aria-hidden="true"><path d="M5 15h30v18H5zM4 8l29-5 1 6-29 5z" fill="#195b49"/><path stroke="#fff" stroke-width="2.6" d="m10 6 4 7m6-9 4 7M10 14l4 7m6-7 4 7m6-7 4 7"/><path stroke="#fff" d="M5 21h30"/></svg><h1 id="project-title">국제교류처 드라마</h1><p id="episode-title">1-1화 · 오늘부터 1일</p><p id="episode-state" hidden></p></div><div class="studio-header-tools"><button type="button" id="open-intake">＋ 대본 업로드</button>
  <label for="episode-select">회차</label>
@@ -55,6 +55,13 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
   <details id="desk-options" hidden><summary>이미지 및 음성</summary><div id="desk-assets"></div></details>
  </div></aside><main>
 <div class="view-tabs" role="tablist" aria-label="제작 화면"><button id="tab-script" role="tab" aria-controls="script-panel" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h9l4 4v14H5z"/><path d="M14 3v5h4M8 12h7M8 16h7"/></svg><span>대본</span></button><button id="tab-storyboard" role="tab" aria-controls="storyboard-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="4" width="7" height="6" rx="1"/><rect x="3" y="14" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/></svg><span>콘티</span></button><button id="tab-previs" role="tab" aria-controls="previs-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span>프리비즈</span></button><button id="tab-prompts" role="tab" aria-controls="prompts-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v14H9l-4 3zM8 9h8M8 13h6"/></svg><span>프롬프트</span></button><button id="tab-films" role="tab" aria-controls="films-panel" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" stroke="currentColor" fill="none"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg><span>생성 영상</span></button></div>
+<div id="prompt-models" hidden>
+  <div role="group" aria-label="프롬프트 모델">
+   <button type="button" data-model-seconds="30" aria-pressed="true">Muse Video 2.0 · 30초</button>
+   <button type="button" data-model-seconds="45" aria-pressed="false">Happy Wan · 45초</button>
+  </div>
+  <div id="wan-tools" hidden><span id="wan-mode" role="status">프롬프트 전용 · 720p · 16:9</span><button type="button" id="wan-download">프롬프트 저장</button></div>
+ </div>
 <div class="section-head"><div class="scope-left"><h2 id="scope-title">전체 대본</h2><span id="count" class="count"></span></div><div class="filters"><input id="search" type="search" placeholder="대사·인물 검색" aria-label="대사·인물 검색"></div></div>
 <div class="view-meta"><p id="view-note"></p><a id="script-source" download>원본 대본 ↓</a><button id="jump-candidates" hidden>사용본 확인</button><button id="open-direction-standard" hidden>연출 기준</button></div><div class="content-stage" id="content-stage"><section id="script-panel" role="tabpanel" aria-labelledby="tab-script"><div id="script-content"></div><details class="script-notes"><summary>원문 메모</summary><div id="script-notes"></div></details></section>
 <section id="previs-panel" role="tabpanel" aria-labelledby="tab-previs" hidden><div class="scene-player"><div class="scene-player-head"><label for="scene-playback-select">이어보기</label><select id="scene-playback-select" aria-label="전편 또는 씬 선택"></select><small id="scene-playback-info"></small></div><video id="scene-playback" controls playsinline preload="none" aria-label="전편 프리비즈"></video></div><div id="cards"></div><div id="timing-player" hidden></div></section>
@@ -77,13 +84,13 @@ dialog{border:1px solid #e0e6eb;border-radius:16px;background:white;padding:0;wi
 <script src="studio-intake-ui.js?v=desk7a"></script>
 <script src="studio-higgsfield.js?v=localrepair1"></script>
 <script src="studio-legacy-groups.js?v=preflight1"></script>
-<script src="studio-performance.js?v=direction2"></script>
-<script src="studio-direction.js?v=direction2"></script>
+<script src="studio-performance.js?v=wan45c"></script>
+<script src="studio-direction.js?v=wan45c"></script>
 <script src="studio-variants.js?v=direction2"></script>
 <script src="studio-shot-plan.js?v=direction2"></script>
 <script src="studio-assets.js?v=desk7a"></script>
 <script src="studio-films.js?v=7a"></script>
-<script src="studio-production.js?v=desk7a"></script>
+<script src="studio-production.js?v=wan45c"></script>
 <script src="studio-reference-library.js?v=locations3"></script>
 <script src="studio-cast-catalog.js?v=castprops1"></script>
 <script src="studio-cast.js?v=castsync1"></script>
@@ -116,12 +123,9 @@ let data=episodeData['1-1'],items=data.items,byId=new Map(items.map(x=>[x.id,x])
 let scope='',activeTab='storyboard',activeEpisode='1-1',current=null,fixItem=null,toastTimer,episodeBound=false;const savedEpisodes={};let storageKey='',usage={};
 const legacyLinks = {1:'1-1', 2:'1-2', 3:'2-3'};
 const requested = new URLSearchParams(location.search).get('episode');
-let groupLimit = 30;
-if(new URLSearchParams(location.search).has('limit')){
- const address=new URL(location.href);address.searchParams.set('limit','30');history.replaceState(null,'',address);
-}
-const requestedLayout = new URLSearchParams(location.search).get('layout');
-let previousLayout = requested==='2-1'?'front':'';
+let groupLimit = new URLSearchParams(location.search).get('limit')==='45'?45:30;
+const layoutFor = (ep,limit) => limit===30 && ep==='2-1'?'front':'';
+let previousLayout = layoutFor(requested,groupLimit);
 const promptPreference='studio:prompt-version-v2';
 let promptVersion=2;
 
@@ -142,22 +146,17 @@ function choosePromptVersion(version) {
 function currentGroups(ep, seconds) {
  return (previousLayout==='previous' ? StudioVariants.oldGroups : previousLayout==='front' ? StudioVariants.frontGroups : StudioVariants.groups)(data,ep,seconds,promptVersion);
 }
-function chooseLimit(seconds, previous=previousLayout) {
- if (seconds!==30 || (groupLimit===seconds && previousLayout===previous)) return;
- groupLimit=seconds;
- previousLayout=previous;
- groups=currentGroups(activeEpisode,groupLimit);
- const url=new URL(location.href);
- url.searchParams.set('limit',String(groupLimit));
- if(previousLayout)url.searchParams.set('layout',previousLayout);else url.searchParams.delete('layout');
- url.searchParams.set('episode',activeEpisode);
- url.searchParams.set('tab',activeTab);
- if(scope)url.searchParams.set('scene',String(data.script.scenes.findIndex(s=>s.id===scope)+1));
- else url.searchParams.delete('scene');
- history.replaceState(null,'',url);
+function chooseLimit(seconds) {
+ if (![30,45].includes(seconds)||groupLimit===seconds)return;
+ pauseMedia();
+ const layout=layoutFor(activeEpisode,seconds);
+ const next=(layout==='front'?StudioVariants.frontGroups:StudioVariants.groups)(data,activeEpisode,seconds,2);
+ groupLimit=seconds; previousLayout=layout; groups=next; promptVersion=2;
+ $('search').value='';
+ syncAddress();
  render();
- document.querySelector('#'+activeTab+'-panel [data-limit="'+seconds+'"]')?.focus({preventScroll:true});
 }
+for(const b of document.querySelectorAll('[data-model-seconds]'))b.onclick=()=>chooseLimit(Number(b.dataset.modelSeconds));
 const episodeNumbers = new Set(model.episodes.map(ep=>ep.number));
 const manualEpisodes = model.episodes.slice();
 const importedRecords = new Map();
@@ -289,7 +288,7 @@ const sceneTitle=(s,name=s.title)=>/^S#\d+/.test(name)?name:'S#'+sceneNumber(s)+
 function navigation(){
  const b=(id,label,count,number='')=>'<div class="scene-entry"><input type="checkbox" class="scene-check" aria-label="'+esc(id?number+' '+label+' 제작':'전체 선택')+'" data-scene="'+esc(id)+'"><button title="'+esc(label)+'" class="nav-button'+(scope===id?' active':'')+(!id?' nav-all':'')+'" data-scope="'+esc(id)+'" aria-pressed="'+(scope===id)+'"><span class="nav-index"'+(number?'':' aria-hidden="true"')+'>'+(number||'▦')+'</span><span class="nav-name">'+esc(label)+'</span><small>'+count+'</small></button></div>';
  const sceneOnly=activeTab==='script'&&!leaves.length;
- let out=b('',scope?'전체 보기':'전체 선택',episodeReady()?(sceneOnly?data.script.scenes.length:leaves.length):0);
+ let out=b('',scope?'전체 보기':groupLimit===45||activeTab==='films'?'전체 씬':'전체 선택',episodeReady()?(sceneOnly?data.script.scenes.length:leaves.length):0);
  if(episodeReady()){
   out+='<div class="scene-list">';
   for(const s of sceneItems())out+=b(s.id,sceneLabel(s),sceneOnly?'':sceneShots(s.id).length,'S#'+sceneNumber(s));
@@ -449,8 +448,8 @@ function referenceHTML(g){
  const refs=StudioLocations.cardReferences(scene,g.references||[]);
  return '<div class="reference-grid">'+(g.nativeSpeakers?.length?'<p class="prod-meta">모델 기본 음성 · '+esc(g.nativeSpeakers.join(', '))+'</p>':'')+refs.map(r=>{const image=r.url&&/\.(png|jpg|jpeg|webp)$/i.test(r.url),audio=r.url&&/\.(wav|mp3)$/i.test(r.url);const preview=!r.url&&!r.depends_on_group&&!audio&&r.kind==='image'&&globalThis.StudioDirect?.photo(r,scene,g);
  return '<div class="reference">'+(image?'<a class="ref-image" href="'+esc(r.url)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+esc(r.url)+'" alt="'+esc(r.label)+'"></a>':preview?'<div class="ref-placeholder" data-photo="'+esc(preview)+'">사진 불러오는 중…</div>':'<div class="ref-placeholder">'+esc(audio?'음성':r.kind)+'</div>')+'<div class="ref-info"><code>'+esc(r.tag)+'</code>'+(r.inherited?'<span class="ref-carried">유지</span>':'')+'<p class="ref-label">'+esc(r.label)+'</p>'+(r.url?'<a href="'+esc(r.url)+'" download="'+esc(r.filename)+'" title="'+esc(r.filename)+'">파일 저장 ↓</a>'+(audio?'<audio controls preload="none" src="'+esc(r.url)+'" aria-label="'+esc(r.label)+' 미리듣기"></audio>':''):preview?'':r.castKey?remoteCast(r):r.locationPhoto?'<span class="ref-carried">힉스필드 Assets · 장소 사진</span>':'<span class="pending">'+(r.depends_on_group?'직전 영상 연결':'비용 확인 시 원본 조회')+'</span><p class="ref-label">'+esc(r.filename)+'</p>')+'</div></div>'}).join('')+'</div>'}
-function promptCard(g,detail=false){g=StudioProduction.edited(g);const names=g.shot_ids.map(id=>byId.get(id)?.number).filter(Boolean);const textDownload='<button data-save-prompt="'+esc(g.id)+'">TXT ↓</button>';return '<article class="prompt-card" data-prompt="'+g.id+'"><div class="prompt-head"><h3>'+esc(g.display_name.replace(/생성(?: 초안)?/,'영상'))+'</h3><div class="prompt-actions">'+textDownload+'<button class="primary" data-copy-prompt="'+g.id+'">프롬프트 복사</button><button type="button" data-refine-prompt="'+esc(g.id)+'" title="힉스필드 스킬을 사용하도록 요청하는 문구와 콘티를 복사합니다">'+StudioAssets.title(g.limit)+' 요청 복사</button></div></div><p class="prompt-meta">'+'컷 '+(names.length>1?names[0]+'–'+names.at(-1):names.join(''))+' · '+g.shot_ids.length+'컷 · '+g.generation_seconds+' / '+g.limit+'초'+(g.lead_in_seconds?' · 앞 확인 '+g.lead_in_seconds+'초':'')+(g.lead_out_seconds?' · 마지막 컷 여유 '+secs(g.lead_out_seconds)+'초':'')+'</p>'+(g.continuation_part?'<p class="variant-note">연속 셀카 '+g.continuation_part+'/2 · 같은 구도에서 대사 사이를 연결합니다.</p>':g.continues_camera?'<p class="variant-note">직전 영상의 마지막 카메라 구도를 유지합니다.</p>':'')+'<details><summary>참조 자료</summary>'+referenceHTML(g)+'</details><details'+(detail?' open':'')+'><summary>컷별 프롬프트 본문</summary><textarea readonly class="prompt-text" aria-label="'+esc(g.display_name)+' 프롬프트">'+esc(g.text)+'</textarea></details></article>'}
-function renderPrompts(query){const shots=selectedShots(),ids=new Set(shots.map(x=>x.id));const found=groups.filter(g=>g.shot_ids.some(id=>ids.has(id))&&(!query||(g.id+' '+g.display_name+' '+g.shot_ids.join(' ')+' '+StudioProduction.edited(g).text).toLowerCase().includes(query)));$('prompt-list').innerHTML=found.map(g=>promptCard(g)).join('');const cs=candidates.filter(c=>selectedScenes().has(c.scene_id)&&(!query||(c.text+' '+c.label).toLowerCase().includes(query)));$('candidate-summary').textContent='사용본 확인 · '+cs.length+'개 후보';$('candidate-list').innerHTML=cs.map(c=>'<article class="candidate" data-candidate="'+c.id+'"><div class="candidate-row"><h4>'+esc(byId.get(c.scene_id).short_title)+' · '+esc(c.label)+'</h4><select data-usage="'+c.id+'" aria-label="'+esc(c.label)+' 사용 여부">'+['미확인','사용','미사용'].map(v=>'<option'+((usage[c.id]||'미확인')===v?' selected':'')+'>'+v+'</option>').join('')+'</select></div><p class="note">'+esc(c.note)+'</p><details><summary>후보 본문·첨부 보기</summary><p class="candidate-source">'+esc(c.source)+'</p>'+referenceHTML(c)+'<div class="prompt-actions"><a href="'+esc(c.text_url)+'" download>원본 TXT ↓</a><button data-copy-candidate="'+c.id+'">후보 복사</button></div><textarea readonly class="prompt-text" aria-label="'+esc(c.label)+' 후보 본문">'+esc(c.text)+'</textarea></details></article>').join('');$('candidate-section').hidden=!cs.length;return found.length+cs.length}
+function promptCard(g,detail=false){g=StudioProduction.edited(g);const names=g.shot_ids.map(id=>byId.get(id)?.number).filter(Boolean);const textDownload='<button data-save-prompt="'+esc(g.id)+'">TXT ↓</button>';return '<article class="prompt-card" data-prompt="'+g.id+'"><div class="prompt-head"><h3>'+esc(g.display_name.replace(/생성(?: 초안)?/,'영상'))+'</h3><div class="prompt-actions">'+textDownload+'<button class="primary" data-copy-prompt="'+g.id+'">프롬프트 복사</button><button type="button" data-refine-prompt="'+esc(g.id)+'" title="힉스필드 스킬을 사용하도록 요청하는 문구와 콘티를 복사합니다">'+StudioAssets.title(g.limit)+' 요청 복사</button></div></div><p class="prompt-meta">'+'컷 '+(names.length>1?names[0]+'–'+names.at(-1):names.join(''))+' · '+g.shot_ids.length+'컷 · '+(g.limit===45?'설정 '+Math.ceil(g.generation_seconds)+'초 · 콘티 '+g.generation_seconds+'초':g.generation_seconds+' / '+g.limit+'초')+(g.lead_in_seconds?' · 앞 확인 '+g.lead_in_seconds+'초':'')+(g.lead_out_seconds?' · 마지막 컷 여유 '+secs(g.lead_out_seconds)+'초':'')+'</p>'+(g.continuation_part?'<p class="variant-note">연속 셀카 '+g.continuation_part+'/2 · 같은 구도에서 대사 사이를 연결합니다.</p>':g.continues_camera?'<p class="variant-note">직전 영상의 마지막 카메라 구도를 유지합니다.</p>':'')+'<details><summary>참조 자료</summary>'+referenceHTML(g)+'</details><details'+(detail?' open':'')+'><summary>컷별 프롬프트 본문</summary><textarea readonly class="prompt-text" aria-label="'+esc(g.display_name)+' 프롬프트">'+esc(g.text)+'</textarea></details></article>'}
+function renderPrompts(query){const shots=selectedShots(),ids=new Set(shots.map(x=>x.id));const found=groups.filter(g=>g.shot_ids.some(id=>ids.has(id))&&(!query||(g.id+' '+g.display_name+' '+g.shot_ids.join(' ')+' '+StudioProduction.edited(g).text).toLowerCase().includes(query)));$('prompt-list').innerHTML=found.map(g=>promptCard(g)).join('');const cs=(groupLimit===45?[]:candidates).filter(c=>selectedScenes().has(c.scene_id)&&(!query||(c.text+' '+c.label).toLowerCase().includes(query)));$('candidate-summary').textContent='사용본 확인 · '+cs.length+'개 후보';$('candidate-list').innerHTML=cs.map(c=>'<article class="candidate" data-candidate="'+c.id+'"><div class="candidate-row"><h4>'+esc(byId.get(c.scene_id).short_title)+' · '+esc(c.label)+'</h4><select data-usage="'+c.id+'" aria-label="'+esc(c.label)+' 사용 여부">'+['미확인','사용','미사용'].map(v=>'<option'+((usage[c.id]||'미확인')===v?' selected':'')+'>'+v+'</option>').join('')+'</select></div><p class="note">'+esc(c.note)+'</p><details><summary>후보 본문·첨부 보기</summary><p class="candidate-source">'+esc(c.source)+'</p>'+referenceHTML(c)+'<div class="prompt-actions"><a href="'+esc(c.text_url)+'" download>원본 TXT ↓</a><button data-copy-candidate="'+c.id+'">후보 복사</button></div><textarea readonly class="prompt-text" aria-label="'+esc(c.label)+' 후보 본문">'+esc(c.text)+'</textarea></details></article>').join('');$('candidate-section').hidden=!cs.length;return found.length+cs.length}
 function render(){
  stillObserver?.disconnect();
  navigation();const ready=episodeReady();
@@ -458,7 +457,15 @@ function render(){
  const available={films:groups.length,script:data.script.scenes.length,storyboard:leaves.length,previs:data.full_movie||leaves.length,prompts:groups.length||candidates.length};
  const empty=!ready||!available[activeTab];
  if(activeTab!=='films'||empty)window.StudioFilms?.hide();
- $('desk-controls').hidden=empty||!groups.length||activeTab==='films';
+ const wan=groupLimit===45;
+ document.body.dataset.promptLimit=String(groupLimit);
+ $('desk-controls').hidden=empty||!groups.length||activeTab==='films'||wan;
+ $('prompt-models').hidden=empty||activeTab==='films'||(!wan&&!['prompts','previs'].includes(activeTab));
+ for(const b of document.querySelectorAll('[data-model-seconds]'))b.setAttribute('aria-pressed',String(Number(b.dataset.modelSeconds)===groupLimit));
+ $('wan-tools').hidden=!wan;
+ $('wan-download').hidden=activeTab!=='prompts';
+ $('wan-download').textContent=scope?'이 씬 저장':'회차 전체 저장';
+ $('tab-films').querySelector('span').textContent=wan?'생성 영상 · 30초':'생성 영상';
  if(empty)StudioProduction.clear();
  for(const t of tabs){
   $(t+'-panel').hidden=t!==activeTab||empty;
@@ -472,10 +479,10 @@ function render(){
  search.setAttribute('aria-label',search.placeholder);
  $('scope-title').textContent=scope?sceneTitle(byId.get(scope),title(byId.get(scope))):'전체 '+labels[activeTab];
  $('scope-title').title=$('scope-title').textContent;
- const notes={script:data.script.required_count?'<mark>노란색</mark>은 '+esc(data.script.required_label||'필수 표현'):'장면별 대본',previs:data.previs_note||(data.full_movie?'구도·동선 확인용':'무음 타이밍 미리보기 · 블록 프리비즈 영상 준비 중'),storyboard:data.imported?data.previs_note:leaves.some(x=>x.media?.kind==='video')?'컷 이미지를 누르면 프리비즈가 재생됩니다.':'컷을 누르면 콘티 상세를 봅니다.',prompts:StudioAssets.title(groupLimit)+' · 720p · 16:9 · 최대 '+groupLimit+'초 · 마지막 1초 포함. 프롬프트 '+(promptVersion===2?'버전 2':'기존')+' · 편집은 버전별로 저장하며 같은 묶음의 결제 기록은 공유합니다.'};
+ const notes={script:data.script.required_count?'<mark>노란색</mark>은 '+esc(data.script.required_label||'필수 표현'):'장면별 대본',previs:data.previs_note||(data.full_movie?'구도·동선 확인용':'무음 타이밍 미리보기 · 블록 프리비즈 영상 준비 중'),storyboard:data.imported?data.previs_note:leaves.some(x=>x.media?.kind==='video')?'컷 이미지를 누르면 프리비즈가 재생됩니다.':'컷을 누르면 콘티 상세를 봅니다.',prompts:groupLimit===45?'Happy Wan · 최대 45초 · 720p · 16:9 · 오디오 켬':StudioAssets.title(groupLimit)+' · 720p · 16:9 · 최대 '+groupLimit+'초 · 마지막 1초 포함. 프롬프트 '+(promptVersion===2?'버전 2':'기존')+' · 편집은 버전별로 저장하며 같은 묶음의 결제 기록은 공유합니다.'};
  $('view-note').innerHTML=empty?'자료 등록 전':(notes[activeTab]||'');
  $('script-source').hidden=empty||activeTab!=='script'||!data.script.original_url;
- $('jump-candidates').hidden=empty||activeTab!=='prompts'||!candidates.length;
+ $('jump-candidates').hidden=empty||groupLimit===45||activeTab!=='prompts'||!candidates.length;
  $('open-direction-standard').hidden=activeTab!=='storyboard'||!model.direction_standard;
  if(empty){
   $('episode-empty-title').textContent=labels[activeTab]+' 준비 중';
@@ -507,6 +514,7 @@ function syncAddress(){
  const url=new URL(location.href);
  url.searchParams.set('episode',activeEpisode);url.searchParams.set('tab',activeTab);
  for(const k of ['limit','layout','promptVersion','scene'])url.searchParams.delete(k);
+ if(groupLimit===45)url.searchParams.set('limit','45');
  if(scope)url.searchParams.set('scene',data.script.scenes.findIndex(s=>s.id===scope)+1);
  history.replaceState(null,'',url);
 }
@@ -525,7 +533,7 @@ function setEpisode(n,update=true,keepIntake=false){
   const url=new URL(location.href);url.searchParams.delete('layout');history.replaceState(null,'',url);
  }
  activeEpisode=episodeNumbers.has(key)?key:'1-1';
- previousLayout=activeEpisode==='2-1'?'front':'';
+ previousLayout=layoutFor(activeEpisode,groupLimit);
  bindEpisode(activeEpisode);episodeBound=true;
  const saved=savedEpisodes[activeEpisode]||{};scope=byId.has(saved.scope)?saved.scope:'';$('search').value=saved.query||'';
  const ep=model.episodes.find(e=>e.number===activeEpisode);const episodeLabel=activeEpisode+'화'+(ep?.title?' · '+ep.title:'');
@@ -630,7 +638,7 @@ $('detail-fix').onclick=()=>openFix(current);$('fix-form').oninput=updateFix;$('
 $('candidate-list').onchange=e=>{const id=e.target.dataset.usage;if(!id)return;usage[id]=e.target.value;try{localStorage.setItem(storageKey,JSON.stringify(usage))}catch(err){toast('브라우저 저장이 제한되어 있습니다. 확인 결과를 파일로 저장하세요.')}};
 $('export-candidates').onclick=()=>download(activeEpisode+'화_프롬프트_사용확인.json',JSON.stringify({project:model.project.title,episode:activeEpisode,created_at:new Date().toISOString(),candidates:candidates.map(c=>({id:c.id,scene:c.scene_id,source:c.source,sha256:c.sha256,status:usage[c.id]||'미확인'}))},null,2));
 $('navigation').onclick=e=>{const b=e.target.closest('[data-scope]');if(b){
- if(!b.dataset.scope&&activeTab!=='films'&&!scope){$('navigation').querySelector('.scene-check')?.click();return}
+ if(!b.dataset.scope&&activeTab!=='films'&&groupLimit===30&&!scope){$('navigation').querySelector('.scene-check')?.click();return}
  pauseMedia();scope=b.dataset.scope;syncAddress();render()
 }};
 $('scene-playback-select').onchange=e=>{scope=e.target.value;render()};$('search').oninput=render;

@@ -466,8 +466,94 @@
     ]
   };
 
+  // Original acting tasks follow the approved script and exact cut boundaries.
+  // A re-import or a different partition must not inherit unrelated action.
+  const wanNotes = {
+    '1-1': ['70b9a715', [6,5,6,5,7,5,8,2,10,5,2], [
+      '김 선생님 uses her introduction to give the class a pattern to try. 트랑 looks for recognition in the seated students before yielding the board to 아델. Keep 루카스 listening from his seat.',
+      'Let each name transfer the attention of the room. 나디아 and 루카스 address real classmates in turn, testing whether they can hold the room on their own. The final praise reaches the whole class.',
+      '정 선생님 works from the ledger. The students listen for a number that pairs them with someone. 트랑 and 나디아 recognize each other as roommates. 아델 and 미오 use each answer to find common ground.',
+      '루카스 and 장홍 use their questions to close the distance between strangers. 장홍 expects a handshake. Let his offered hand be the cue for 루카스 to close the remaining space in a single embrace.',
+      '트랑 wants 엄마 to see that she is finding her feet. She turns the call into an introduction so 나디아 can answer for herself. Keep 엄마 on the phone as the conversation finds a shared interest in drama.',
+      'Let 트랑 correct 엄마’s guess about her favorite actor while 나디아 follows the call. 트랑 looks for an opening to end the call. Only when the phone is down does the goodnight belong to the two roommates.',
+      '시우 tries to work out where 트랑 needs to go. She tests a different question, whether she recognizes him. Let his answers bring her back to the practical question she has missed.',
+      '시우 tries the question again and checks that the destination is understood. Give 트랑 time to accept the offer before their first shared step toward the library.',
+      'The friends try to place 시우 in relation to 트랑. Let the translation reach her before she denies their guess. 시우 makes the round of introductions and turns the question to 나디아.',
+      '나디아 completes the introduction before the call from elsewhere takes 시우 away. The others test their guess by teasing 트랑. Even behind her hands her attention stays with the departing 시우.',
+      '트랑 treats the lens as a new classmate. Give 나디아 the floor through the same phone movement, listen through her answer, then reclaim the address to viewers. Preserve a single recording viewpoint.'
+    ]],
+    '1-2': ['850c19c4', [15,5,10,10,11,11,13,15,5,15,15,4,14], [
+      '김 선생님 listens for an accurate description of a classmate. 트랑 and 루카스 use their papers as support and direct each introduction back to the room. Let 나디아 and 아델 listen for how they are described.',
+      'Keep the farewell grounded in who is leaving and who is staying. 루카스 catches the correction from 아델 in time to address the teacher properly. 김 선생님 returns the farewell from inside.',
+      '트랑 uses 아델 as a way into conversation with 미오. Open up the table to the two arrivals only on their approach. Both trays need support before the students sit.',
+      '아델 tests her guess about 장홍 with 루카스. Let 루카스 answer while 장홍 listens, then give the new table companions room to exchange greetings. Keep the food still until the greeting has run its course.',
+      'The music draws 트랑 and 나디아 toward the players. 트랑 supplies the name when 시우 hesitates, then uses her question to bring 준영 into the conversation.',
+      '준영 works out who the newcomers are from their answers. Let each assumption about nationality meet the other person’s reply. Leave the closing words about 나디아 with 트랑 even as the shot favors the listener.',
+      'Turn curiosity about the performer into a reason to meet again. 나디아 follows where 트랑 keeps looking as 시우 leaves and uses that discovery to tease her friend.',
+      '나디아 wants 아델 to come along. 트랑 follows the work in the mirror until the interruption. When the concert alone fails to persuade 아델, let the new information catch her at the door.',
+      '루카스 tries to explain why 트랑 looks different. 아델 corrects his guess and draws him into the plan. Leave room for him to accept before anyone moves on.',
+      '트랑 tries to find out whether 아델 is watching the same musician. Let their separate lines of sight answer her. At the table 아델 uses introductions to get to know 준영.',
+      '준영 tests how 루카스 fits into the group. Let the correction reach him before the next question. 루카스 uses the raised cup to invite him into a shared toast. Keep the cups apart until contact is cued.',
+      'Pick up the invitation already in progress. Let the two rims meet once and separate under control. 시우 watches the exchange. 트랑 is watching 시우.',
+      '트랑 guides a viewer through the café photograph. Match every name to one face and keep the print steady under the pointing finger. Finish the address before reaching for the recording control.'
+    ]],
+    '2-1': ['853c62e4', [16,13,16,16,2,14,9,16,14,14,13,4], [
+      '나디아 tries to identify what 트랑 is unpacking. Follow the dropped case to its contents before the next question. When the watch is claimed, 아델 keeps one end of the strap supported until 나디아 grips the other end.',
+      'Begin with the watch already in 나디아’s right hand. 아델 tests what belongs to whom by pointing from the hat to the bag and phone. Let the owners answer without moving the bag off the chair or lifting the phone off its stand.',
+      'The server checks who ordered each drink. 아델 claims the latte. 나디아 rejects the tea and 트랑 claims it, redirecting the handoff. Let 아델 notice the watch across the café only after the drinks are settled.',
+      'Follow the questions from the unmarked laptop on the chair to the unattended belongings. 장홍 tries to reassure 트랑. 루카스 must get near enough to read the teacher’s label by the restroom before naming the owner.',
+      '김 선생님 comes out drying both hands and finds the students already looking that way. Let the greeting reach them past 루카스. The labelled laptop stays on the table throughout.',
+      '김 선생님 uses the first bite to help 루카스 put the taste into words. 트랑 tests the name of the gimbap and tries one piece. Separate speaking, biting and chewing so the line follows the completed bite.',
+      '나디아 needs to return the book before 장홍 gets away. Follow the notice, call and secure handoff in that order. 장홍 acknowledges her with the book already in his hands. Hold the response on her empty hands and face.',
+      '시우 uses the belongings as a quiet way into the students’ conversation. Allow the readers to answer without leaving their places. Keep the open workbook supported in both his hands until its owner answers.',
+      '트랑 answers while looking at the workbook in 시우’s hands. Let the questions travel from the study materials to the watch. The search for 준영 takes both seated listeners along the line 시우 points out through the window.',
+      '준영 tests his recognition of 루카스, then judges his control of the ball before inviting him onto the team. Let the men leave together to screen right. The ball stays at its last grass mark and the bottle stays put.',
+      '트랑 and 나디아 include the viewer in a guessing game. Allow the viewer to see the book and bag before their owners are named. Keep the same recording lens and library doorway behind both presenters.',
+      'Continue from the presenters already facing the same phone. 트랑 asks the viewer for support and 나디아 backs her up. After the tap, hold both presenters against the entrance for the editor to add the title later.'
+    ]],
+    '2-2': ['abb123e0', [17,19,16,15,17,5,18,10,10,13,14], [
+      'Let each request grow out of the immediate need to keep up in class. 트랑 and 나디아 help each other while 장홍 checks what is available. Keep each writing tool with its current owner between questions.',
+      '루카스 looks for a way to keep writing. Let the limit of what 아델 can supply redirect him to 트랑. Let 김 선생님 notice each interruption as 루카스 tries to ask quietly.',
+      '루카스 starts writing in the borrowed notebook. Let pressure break the pencil tip against the page and stop the stroke. Resume writing only after 나디아 passes the pen into his grip.',
+      '준영 and 루카스 make room in the meal for the arriving friends. Follow the invitation into the practical problem of what to eat with. Let 트랑 try to make her request understood before learning the word for the utensil.',
+      '준영 tries to make the food manageable for everyone. Let 루카스 actually try the chopsticks before seeking an alternative. Keep each utensil with its recipient and each bite distinct from the next line.',
+      '나디아 turns to 트랑 after the first request fails. 트랑 gets one tissue out and passes it over. 나디아 secures it before bringing it to her lips.',
+      '아델 checks the color in the mirror and seeks help. The clerk solves the immediate problem before redirecting 나디아 to the pencils. Move the question of payment onto 나디아’s search inside her bag.',
+      'Stay with the search long enough for the missing wallet to register. 트랑 checks whether anyone else can pay before volunteering her own money. Track the cash from her wallet into her hand.',
+      '아델 checks each friend for an umbrella. Let the answers exhaust that option before 트랑 spots the shopping bags. Let each friend copy the solution with her own bag before the run begins.',
+      '트랑 finds out whether 시우 has shelter and lets his return question open the way to share hers. Make room under the opened canopy before matching his walking pace in the rain.',
+      '트랑 lets the viewer check each item as she empties the bag. Let the expected item fail to appear before she relates its absence to seeing 시우 again. Keep the recording viewpoint continuous.'
+    ]],
+    '2-3': ['7133cbc1', [8,7,4,10,2,7,3,9,6,6], [
+      '트랑 is trying to get them out on time. The fallen frame gives 나디아 a reason to linger over the family. Let the clock restore the urgency. Set the frame firmly on the desk before leaving.',
+      '루카스 wants the class to recognize his family. Let the questions pick out faces in the same picture while 김 선생님 follows the class. Settle on the brother before moving to his occupation.',
+      '루카스 tries to impress the class with what his siblings do. Keep the family photo unchanged as he enlarges the area containing his sister, giving the others a chance to see who he means.',
+      'The sender’s name turns the parcel into a question about family. 아델 uses the photograph and then the contents to answer it. Let the word about modelling draw 루카스 in before the magazine changes hands.',
+      '루카스 tests whether there is another sister. 아델 takes the question at face value and offers the alternative. Give 트랑 and 나디아 the refusal as their cue to laugh together.',
+      '나디아 helps 트랑 catch 시우’s attention. 시우 tries another language when the first question stalls. 트랑 uses the family photograph to take her place in the conversation.',
+      'Let each answer bring the next family member into focus. When the question shifts to 나디아, keep her picture facing the others so 시우 can recognize a point they share.',
+      'Let the family photograph hold everyone’s attention until the approaching ball interrupts it. 시우 absorbs its momentum, checks the seated pair and returns it securely. 준영 directs his apology to each person at risk.',
+      'Recognition turns the apology into a conversation. Give 준영 room to answer the family question. 시우 draws him into the group and 트랑 makes the offer of friendship collective.',
+      '트랑 helps a distant viewer identify each relative on the framed print. Let the address turn toward her family as she misses them. Complete the heart gesture before ending the recording.'
+    ]]
+  };
+
+  function scriptKey(data) {
+    const str=JSON.stringify(data.script.scenes.map(s=>[s.title,...s.rows.map(r=>[r.speaker||'',r.text||''])]));
+    let n=2166136261;
+    for(let i=0;i<str.length;i++)n=Math.imul(n^str.charCodeAt(i),16777619);
+    return (n>>>0).toString(16);
+  }
+  function wanTasks(data, episode, groups) {
+    const record=wanNotes[episode];
+    if(!record || scriptKey(data)!==record[0] || groups.length!==record[1].length ||
+       !groups.every((g,i)=>g.shot_ids.length===record[1][i]))return null;
+    return record[2];
+  }
+
   const lookup = (episode, sceneNumber) => notes[episode]?.[sceneNumber - 1];
   globalThis.StudioPerformance = {
+    wanTasks,
     scene(episode, sceneNumber) {
       return lookup(episode, sceneNumber)?.[0] ?? '';
     },
