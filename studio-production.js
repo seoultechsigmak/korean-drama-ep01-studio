@@ -99,6 +99,7 @@
     return resolved.get(g);
   }
   let session;
+  let supportsWan=false;
   async function post(action, data = {}, file) {
     if (!connected) throw Error('이 컴퓨터에서 ' + start + '를 열어 주세요.');
     if (!session) {
@@ -107,8 +108,11 @@
       const info = await res.json();
       if (info.workflow!=='studio-7')throw Error('이 컴퓨터의 제작 서버를 업데이트하세요.');
       if (info.voicePolicy !== 'episode-v1' || info.staging !== 'previs-v1' || info.castPolicy !== 'cast-v1' || info.propPolicy !== 'single-nb3-v1' || info.directionPolicy !== 'direction-v2' || info.preflightPolicy !== 'preflight-v1' || info.videoPolicy !== 'physical-action-v1' || !StudioAssets.reviewFiles) throw Error('프롬프트 버전 2를 지원하는 최신 제작실 실행기로 다시 열어 주세요.');
+      supportsWan=Array.isArray(info.productionLimits)&&info.productionLimits.includes(45);
       session = info.token;
     }
+    if(!supportsWan&&(data.seconds===45||action.startsWith('pickup')&&data.limit===45))
+      throw Error('이 컴퓨터에서 최신 제작실 실행기를 열면 Happy Wan을 사용할 수 있어요.');
     const headers = {'X-Studio-Token': session};
     if (file) headers['X-Name'] = encodeURIComponent(file.name);
     else headers['Content-Type'] = 'application/json';
@@ -172,21 +176,25 @@
   const money=v=>Number(v).toLocaleString('ko-KR',{maximumFractionDigits:4})+' 크레딧';
   const hero=()=> $('make-film');
   const online=()=>connected&&service;
-  const keyOf=(ep,id)=>id.startsWith('E'+ep+'-')&&id.includes('-30s-');
-  const jobsFor=ep=>(state?.history||[]).filter(x=>keyOf(ep,x.id)&&x.job);
+  const storedId=(id,limit)=>limit===45?id.replace(/-45s-G(\d+)$/,'-V2-45s-G$1'):id;
+  const jobsFor=(v,legacy=false)=>{
+    const ids=new Set(v.groups.map(g=>legacy?g.id:storedId(g.id,v.limit)));
+    return (state?.history||[]).filter(x=>x.job&&(legacy?
+      x.id.startsWith('E'+v.episode+'-S')&&/-S\d+-45s-G\d+$/.test(x.id):ids.has(x.id)));
+  };
   function openFilms(){if(view){$('search').value='';if(view.scope)$('navigation').querySelector('[data-scope=""]')?.click();view.setTab('films');}}
   function progress(){
     const host=$('studio-status');
     host.replaceChildren();
     if(!view)return;
-    if(view.limit===45&&!state?.busy){host.hidden=true;return;}
     if(!online()){
       host.hidden=false;
       host.append(el('span',connected?'제작 서버 연결 확인 필요':'제작 서버를 이 컴퓨터에서 열어 주세요.'),button('다시 연결',refresh));
       return;
     }
-    const ep=view.episode,items=jobsFor(ep),busy=state.busy;
-    const total=view.limit===45?0:view.groups.length;
+    const ep=view.episode,items=jobsFor(view),busy=state.busy;
+    const legacy=view.limit===45?jobsFor(view,true).length:0;
+    const total=view.groups.length;
     if(view.tab==='prompts')for(const card of document.querySelectorAll('#prompt-list [data-planned]')){
       if(items.some(x=>x.id===card.dataset.planned)&&!card.querySelector('.existing-film')){
         const open=button('기존 영상 보기',openFilms,'existing-film');
@@ -196,15 +204,16 @@
     const status=el('div',undefined,'work-state');
     const tools=el('div',undefined,'work-tools');
     const mode=state.control;
-    const current=String(state.current||'').replace(/^E(.+)-S0?(\d+)-30s-G0?(\d+)$/,'$1화 S#$2 영상 $3');
+    const current=String(state.current||'').replace(/^E(.+)-S0?(\d+)(?:-V2)?-(30|45)s-G0?(\d+)(?:-SH0?(\d+)-ADD)?$/,(_,e,s,l,g,sh)=>e+'화 · '+l+'초 · S#'+s+' 영상 '+g+(sh?' · 추가 샷 '+sh:''));
     const count=items.filter(x=>x.result||x.stage?.includes('보류')||x.generated).length;
     const text=busy ? (mode==='cancel'?'남은 작업 취소 중':mode==='pause'?(state.paused?'일시정지됨':'다음 생성 전 일시정지'):'제작 중')
       :state.cancelled?'남은 작업 취소됨':state.error?'작업 확인 필요':count===total&&total?'제작 완료':count?'제작된 영상':'';
-    if(!text){host.hidden=true;return;}
-    status.append(el('strong',text));
+    if(!text&&!legacy){host.hidden=true;return;}
+    if(text)status.append(el('strong',text));
     if(busy) status.append(el('span',[current,state.message].filter(Boolean).join('  ')));
     else if(state.error&&!state.cancelled)status.append(el('span',state.error));
-    if(count&&total)status.append(el('span',ep+'화  '+count+' / '+total+'개'));
+    if(count&&total)status.append(el('span',ep+'화 · '+view.limit+'초 · '+count+' / '+total+'개'));
+    if(legacy&&!busy)status.append(el('span',ep+'화 이전 45초 영상 '+legacy+'개는 새 제작에 포함되지 않습니다.'));
     if(busy&&state.runId&&mode!=='cancel'){
       const id=state.runId;
       function control(name,action){
@@ -217,7 +226,7 @@
       }
       tools.append(mode==='pause'?control('이어하기','continue'):control('일시정지','pause'),control('남은 작업 취소','cancel'));
     }
-    if(view.tab!=='films'&&items.length)tools.append(button('영상 보기',openFilms));
+    if(view.tab!=='films'&&(items.length||legacy))tools.append(button('영상 보기',openFilms));
     host.append(status,tools);
     host.hidden=false;
   }
@@ -249,7 +258,7 @@
       b.checked=b.dataset.scene?view.selected.has(b.dataset.scene):view.selected.size===view.scenes.length;
       b.indeterminate=!b.dataset.scene&&view.selected.size>0&&!b.checked;
     }
-    $('desk-selection').textContent=view.selected.size+'개 씬 선택';
+    $('desk-selection').replaceChildren(el('span',view.selected.size+'개 씬 선택'),el('small',StudioAssets.title(view.limit)));
   }
   function clear(){
     ++seq;clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;view=null;
@@ -259,8 +268,8 @@
   function invalidate(delay=550,reuse=null){
     clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;hero().disabled=true;
     const id=++seq;
-    if(!view||submitting||view.tab==='films')return;
-    if(view.limit===45){displayWan(view);return;}
+    if(!view||view.tab==='films')return;
+    if(submitting){$('desk-estimate').textContent='승인한 작업을 등록 중입니다…';return;}
     const out=$('desk-estimate');
     if(!reuse){$('desk-assets').replaceChildren();$('desk-options').hidden=true;$('desk-options').open=false;}
     const label=!view.selected.size?'제작할 씬을 선택하세요':!online()?'제작 서버 연결 대기':state.busy?'작업이 끝나면 제작할 수 있어요':'예상 비용 확인 중…';
@@ -271,19 +280,6 @@
   const wanWriting = new WeakMap();
   function displayWan(v) {
     const status=$('wan-mode'),save=$('wan-download');
-    status.textContent='프롬프트 전용 · 720p · 16:9';
-    if(v.groups.length && !v.groups[0].wanAuthored && v.tab==='prompts' && !notesByGroup.has(v.groups[0])){
-      if(!online()){
-        status.textContent='기본 연출 · 제작 서버 연결 대기';
-      }else{
-        status.textContent='대본 연출 작성 중…';
-        void acting(v).then(()=>{
-          if(view?.groups===v.groups)status.textContent='프롬프트 전용 · 720p · 16:9';
-        }).catch(()=>{
-          if(view?.groups===v.groups)status.replaceChildren(el('span','기본 연출 사용 중 '),button('연출 다시 작성',()=>displayWan(view)));
-        });
-      }
-    }
     save.onclick=()=>{
       if(view?.groups!==v.groups||v.limit!==45)return;
       try{
@@ -304,6 +300,7 @@
   }
   async function acting(v){
     const cache=v.limit===45?wanWriting:writing;
+    if(v.limit===45&&v.groups.every(g=>g.wanAuthored))return;
     if(!cache.has(v.data)){
       const scenes=v.data.script.scenes.map(s=>[s.title,...s.rows.map(r=>[r.speaker,r.text].filter(Boolean).join(' '))].join('\n'));
       const task=post('direction',{scenes,limit:v.limit}).then(r=>{
@@ -326,14 +323,15 @@
     }
   }
   async function prepare(id,reuse){
-    if(id!==seq||!view||view.limit!==30)return;
+    if(id!==seq||!view||![30,45].includes(view.limit))return;
     const v=view,out=$('desk-estimate'),config=$('desk-assets'),opts=$('desk-options');
-    const valid=()=>id===seq&&view?.data===v.data;
+    const valid=()=>id===seq&&view?.groups===v.groups&&view.limit===v.limit&&view.tab!=='films';
     try{
       let plans,assets;
       if(reuse){({plans,assets}=reuse);}
       else{
         out.textContent='프롬프트 준비 중…';
+        if(v.limit===45&&!supportsWan)throw Error('이 컴퓨터의 제작 서버를 업데이트하면 Happy Wan을 사용할 수 있어요.');
         await acting(v);
         if(!valid())return;
         plans=StudioAssets.directions(v.data,StudioVariants.plans(v.data,v.episode,v.groups,selected(),edited));
@@ -343,7 +341,7 @@
         config.replaceChildren();
         assets=StudioAssets.panel({box:config,plans,post,el,button,answer:out});
         opts.hidden=false;
-        config.oninput=config.onchange=()=>invalidate(850,{plans,assets});
+        config.oninput=config.onchange=()=>{if(view?.groups===v.groups)invalidate(850,{plans,assets});};
       }
       out.textContent='에셋 확인 중…';
       await assets.apply(valid);
@@ -357,9 +355,14 @@
       const submitted=plans.map(p=>({...p,refs:p.refs.map(({board,...r})=>r)}));
       const q=await post('prepare',{phase:'production',directionPolicy:'direction-v2',preflightPolicy:'preflight-v1',motionPolicy:'physical-action-v1',
         layout:v.previousLayout||'adaptive',workflow:'delivery-2',staging:'previs-v1',castPolicy:'cast-v1',propPolicy:'single-nb3-v1',
-        reviewed:true,plans:submitted,resolution:'720p',aspect_ratio:'16:9'});
+        reviewed:true,plans:submitted,seconds:v.limit,model:StudioVariants.model(v.limit),resolution:'720p',aspect_ratio:'16:9',generate_audio:true});
       if(!valid())return;
-      if(!Array.isArray(q.reused)||!Array.isArray(q.lines)||q.limit!==30||!Number.isFinite(q.total)||q.total<0||q.resolution!=='720p'||q.aspect_ratio!=='16:9'||q.model!==plans[0].model)throw Error('제작 서버를 최신 버전으로 업데이트하세요.');
+      if(!Array.isArray(q.reused)||!Array.isArray(q.lines)||q.limit!==v.limit||q.model!==StudioVariants.model(v.limit)||!Number.isFinite(q.total)||q.total<0||q.resolution!=='720p'||q.aspect_ratio!=='16:9'||q.model!==plans[0].model)throw Error('제작 서버를 최신 버전으로 업데이트하세요.');
+      if(v.limit===45){
+        const expected=new Set(plans.map(p=>storedId(p.id,45)));
+        for(const id of [...q.reused,...q.lines.map(l=>l.id)])if(!expected.delete(id))throw Error('Happy Wan 견적의 영상 목록이 변경되었습니다.');
+        if(expected.size)throw Error('Happy Wan 견적에 선택한 영상이 빠져 있습니다.');
+      }
       if(!q.lines.length&&q.reused.length===plans.length){out.replaceChildren(el('span','선택한 씬은 제작 완료'),button('영상 보기',openFilms));return;}
       if(!q.ticket||!q.lines.length)throw Error('비용을 다시 확인하세요.');
       const subtotal=el('details');
@@ -378,17 +381,23 @@
     }finally{if(id===seq)clearInterval(quoteStage);}
   }
   async function startProduction(event){
-    if(!event.isTrusted||submitting||!estimate||estimate.id!==seq||!online()||state.busy||view?.limit!==30||view?.tab==='films')return;
-    const {q,assets}=estimate;
+    if(!event.isTrusted||submitting||!estimate||estimate.id!==seq||!online()||state.busy||!view||view.tab==='films'||
+       estimate.q.limit!==view.limit||estimate.q.model!==StudioVariants.model(view.limit))return;
+    const {q,assets,id}=estimate;
     submitting=true;hero().disabled=true;estimate=null;clearTimeout(scheduled);
     assets.lock(true);
     $('desk-estimate').textContent='제작을 시작합니다…';
     try{
-      await post('approve',{phase:'production',ticket:q.ticket,limit:q.total,approved:true,reviewed:true});
-      $('desk-estimate').textContent='제작 중';
+      await post('approve',{phase:'production',ticket:q.ticket,limit:q.total,approved:true,reviewed:true,
+        ...(q.limit===45?{seconds:45,model:q.model}:{})});
+      if(id===seq)$('desk-estimate').textContent='제작 중';
     }catch(e){
-      $('desk-estimate').replaceChildren(el('span',e.message,'prod-warn'),button('비용 다시 확인',()=>invalidate(1)));
-    }finally{submitting=false;assets.lock(false);await refresh();}
+      if(id===seq)$('desk-estimate').replaceChildren(el('span',e.message,'prod-warn'),button('비용 다시 확인',()=>invalidate(1)));
+    }finally{
+      submitting=false;assets.lock(false);
+      if(id!==seq)invalidate();
+      await refresh();
+    }
   }
   function renderPrompts(v){
     for(const card of document.querySelectorAll('#prompt-list .prompt-card')){
@@ -437,17 +446,13 @@
       const seq=v.groups.filter(t=>t.scene_id===g.scene_id).indexOf(g)+1;
       const sceneIndex=v.data.script.scenes.indexOf(scene)+1;
       const gid='E'+v.episode+'-S'+String(sceneIndex).padStart(2,'0')+'-'+v.limit+'s-G'+String(seq).padStart(2,'0');
-      card.dataset.planned=gid;
+      card.dataset.planned=storedId(gid,v.limit);
       const desc=el('p',scene?.title||'','scene-name');
       card.querySelector('.prompt-head').after(desc);
     }
   }
   function render(v){
-    if(v.tab==='films'&&v.limit===45){
-      const make=v.episode==='2-1'?StudioVariants.frontGroups:StudioVariants.groups;
-      v={...v,limit:30,groups:make(v.data,v.episode,30,2)};
-    }
-    const changed=v.data!==view?.data||v.groups!==view?.groups||(view?.tab==='films'&&v.tab!=='films'&&!estimate);
+    const changed=v.data!==view?.data||v.groups!==view?.groups||(view?.tab==='films')!==(v.tab==='films');
     view=v;
     v.scenes=[...new Set(v.groups.map(g=>g.scene_id))];
     if(!choices.has(v.data))choices.set(v.data,new Set(v.scenes));
@@ -466,7 +471,8 @@
     if(v.tab==='prompts')renderPrompts(v);
     if(v.tab==='films')$('studio-status').hidden=false;
     if(v.tab==='films')window.StudioFilms.render({...v,panel:$('films-panel'),state,post});
-    if(changed||v.limit===45)invalidate();
+    if(v.limit===45&&v.tab==='prompts')displayWan(v);
+    if(changed)invalidate();
     if(state)progress();
   }
   async function init(intake,message){

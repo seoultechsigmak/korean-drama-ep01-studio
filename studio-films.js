@@ -24,7 +24,7 @@
   const clock = seconds => Number(seconds || 0).toFixed(2);
   const credits = n => Number(n).toLocaleString('ko-KR', {maximumFractionDigits:6}) + ' 크레딧';
   const label = v => 'S#' + v.scene + ' · 영상 ' + v.group;
-  const shotKey = (v, num) => v.job + '/' + num;
+  const shotKey = (v, num) => v.id + '/' + v.job + '/' + num;
   const sceneId = (episode, scene) => 'E' + episode + '-S' + String(scene).padStart(2,'0');
   const active = p => ['working','waiting'].includes(p.status);
   const statuses = {waiting:'준비 중', working:'제작 중', done:'완료', failed:'제작 실패'};
@@ -32,15 +32,17 @@
   const ms = t => Math.round(t * 1000) / 1000;
 
   // Boundary overrides belong to one exact source job, never just a scene number.
-  const boundaryKey = v => 'studio-shot-boundaries:1:' + v.job;
+  const boundaryKey = v => 'studio-shot-boundaries:2:' + v.id + ':' + v.job;
   const valid = cuts => cuts.every(({start,end},i) =>
     Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end-start >= .05 &&
     (!i || cuts[i-1].end <= start + .00001));
-  function hydrate(v) {
+  function hydrate(v,limit) {
+    if(v.legacy)return {...v,raw:[],shots:[]};
     const raw = v.shots.map(s => ({num:s.num,planNum:s.planNum,start:ms(s.start),end:ms(s.end)}));
     let cuts = raw;
     try {
-      const saved = JSON.parse(localStorage.getItem(boundaryKey(v)));
+      const saved = JSON.parse(localStorage.getItem(boundaryKey(v)) ??
+        (limit===30 ? localStorage.getItem('studio-shot-boundaries:1:' + v.job) : null));
       if (saved?.source === JSON.stringify(raw) && saved.cuts.length === raw.length &&
           saved.cuts.every((s,i)=>s.num===raw[i].num) && valid(saved.cuts)) cuts=saved.cuts;
     } catch { /* Local storage may be disabled. */ }
@@ -54,19 +56,27 @@
     current?.dispose();
     current=null;
   }
-  function render({panel,episode,scope,data,post,state}) {
-    if (current?.same(panel,episode,scope)) {
+  function render({panel,episode,scope,data,post,state,limit=30}) {
+    const model = limit===45 ? 'happy_wan' : limit===30 ? 'muse_video_2_0' : null;
+    const key = episode + '/' + limit;
+    if (current?.same(panel,key,scope)) {
       current.refresh(state);
       return;
     }
     hide();
+    if(!model){panel.textContent='영상 모델을 다시 선택하세요.';return;}
+    const belongs = id => id?.startsWith('E'+episode+'-S') && id.includes('-'+limit+'s-G');
+    function verify(response) {
+      if(response?.limit!==limit || response.model!==model)
+        throw Error('선택한 모델과 연결 정보가 다릅니다. 제작 서버를 업데이트해 주세요.');
+    }
     const names = new Map((data?.items||[]).map(o=>[o.id,o]));
     const byNumber = new Map((data?.items||[]).filter(o=>o.leaf).map(o=>[o.parent+'/'+o.number,o]));
-    const session = sessions.get(episode) || {selection:new Map(),boundaries:new Map()};
-    sessions.set(episode,session);
+    const session = sessions.get(key) || {selection:new Map(),boundaries:new Map()};
+    sessions.set(key,session);
     const selected = session.selection;
     let videos=[],pickups=[],source,scopeList=[],rows=[],playing,focus=-1;
-    let closed=false, busy=!!state?.busy, loading=false, listReady=false, sending=pending.has(episode);
+    let closed=false, busy=!!state?.busy, loading=false, listReady=false, sending=pending.has(key);
     let fetchSerial=0, quoteSerial=0, videoURL, timer, quoteTimer, expiry, quote, lastHistory;
     let waitingUntil=0, queuedRefresh=false, retryQuote;
     const root=$('div','studio'), status=$('div','alert'), toolbar=$('div','toolbar');
@@ -117,9 +127,11 @@
     panel.replaceChildren(root);
     showMessage('영상의 샷 구간을 확인하고 있습니다…');
     current={
-      episode,
-      afterSubmit(){sending=false;load(true);},
-      same:(p,e,s)=>p===panel&&e===episode&&s===scope,
+      afterSubmit(submittedKey){
+        if(submittedKey===key){sending=false;load(true);}
+        else enable();
+      },
+      same:(p,k,s)=>p===panel&&k===key&&s===scope,
       dispose(){
         closed=true;
         clearTimeout(timer); clearTimeout(quoteTimer); clearTimeout(expiry);
@@ -130,7 +142,7 @@
         const before=busy;
         busy=!!s.busy;
         if(before&&!busy&&!quote&&selected.size&&!sending)retryQuote?.();
-        const history=JSON.stringify((s.history||[]).filter(v=>v.id?.startsWith('E'+episode+'-S')).map(v=>[v.job,v.stage]));
+        const history=JSON.stringify((s.history||[]).filter(v=>belongs(v.id)).map(v=>[v.job,v.stage]));
         if ((!busy && before) || (lastHistory!==undefined && lastHistory!==history) || (!listReady && !loading)) load();
         lastHistory=history;
         enable();
@@ -148,7 +160,7 @@
     function title(v){
       const info=names.get(sceneId(episode,v.scene));
       const name=(info?.short_title||info?.title||'').replace(/^S#\d+\s*[.·]?\s*/,'');
-      return ['S#'+v.scene,name,'영상 '+v.group].filter(Boolean).join(' · ');
+      return [v.legacy?'이전 영상':null,'S#'+v.scene,name,'영상 '+v.group].filter(Boolean).join(' · ');
     }
     function schedule() {
       clearTimeout(timer);
@@ -160,17 +172,21 @@
       clearTimeout(timer);
       loading=true;
       try {
-        const result=await post('pickupList',{episode});
+        const result=await post('pickupList',{episode,limit});
         if(closed)return;
+        verify(result);
         if(!Array.isArray(result.videos)||!Array.isArray(result.pickups))throw Error('영상 목록을 읽을 수 없습니다.');
+        if(result.videos.some(v=>!belongs(v.id)) || result.pickups.some(p=>!belongs(p.source)||!belongs(p.id)))
+          throw Error('다른 회차 또는 모델의 영상이 포함되어 목록을 다시 확인해야 합니다.');
         const old=JSON.stringify(pickups);
         const oldSelection=selected.size;
         pickups=result.pickups;
         videos=result.videos.map(v=>{
-          const film=hydrate(v);
-          if(session.boundaries.has(v.job)) film.shots=session.boundaries.get(v.job);
+          const legacy=limit===45 && (v.legacy || !v.id.includes('-V2-45s-G'));
+          const film=hydrate({...v,legacy},limit);
+          if(!legacy&&session.boundaries.has(boundaryKey(v))) film.shots=session.boundaries.get(boundaryKey(v));
           return film;
-        }).sort((a,b)=>a.scene-b.scene||a.group-b.group);
+        }).sort((a,b)=>Number(a.legacy)-Number(b.legacy)||a.scene-b.scene||a.group-b.group);
         const previous=source;
         scopeList=videos.filter(v=>!scope||scope===sceneId(episode,v.scene));
         status.replaceChildren();
@@ -209,13 +225,13 @@
       }finally{
         loading=false;
         enable();
-        if(queuedRefresh){queuedRefresh=false;load();}
+        if(queuedRefresh){queuedRefresh=false;load(true);}
         else schedule();
       }
     }
     function updateNav(){
       const i=scopeList.indexOf(source);
-      step.textContent=(i+1)+' / '+scopeList.length;
+      step.textContent=(i+1)+' / '+scopeList.length+(source.legacy?' · 보기 전용':'');
       selector.value=source.job;
       prev.disabled=i<=0;
       next.disabled=i===scopeList.length-1;
@@ -239,17 +255,22 @@
       focus=-1;
       updateNav();
       editor.hidden=true;
-      right.hidden=seekbar.hidden=transport.hidden=!!pickup;
-      body.classList.toggle('sf-standalone',!!pickup);
+      const standalone=!!pickup||v.legacy;
+      right.hidden=seekbar.hidden=transport.hidden=standalone;
+      body.classList.toggle('sf-standalone',standalone);
       back.hidden=!pickup;
-      if(!pickup)buildShots();
+      if(!standalone)buildShots();
+      else if(v.legacy){
+        rows=[];list.replaceChildren();seekbar.replaceChildren();detail.hidden=true;
+      }
+      enable();
       displayResults();
       player.setAttribute('aria-label',label(v)+(pickup?' · 추가 샷 '+pickup.num:''));
       mediaState.hidden=false;
       mediaState.textContent='영상 불러오는 중…';
       const serial=fetchSerial, target=pickup||v;
       try{
-        const blob=await post('pickupVideo',{id:target.id,job:target.job});
+        const blob=await post('pickupVideo',{id:target.id,job:target.job,limit});
         if(serial!==fetchSerial || closed)return;
         videoURL=URL.createObjectURL(blob);
         player.onerror=()=>{
@@ -299,7 +320,7 @@
       syncPlayback();
     }
     function syncPlayback(){
-      if(playing||!source||closed)return;
+      if(playing||!source||source.legacy||closed)return;
       const pos=player.currentTime;
       time.textContent=clock(pos)+' / '+clock(player.duration||source.duration)+'초';
       const at=rows.findIndex(({shot})=>shot.start<=pos+.0001&&shot.end>pos+.0001);
@@ -357,7 +378,7 @@
           return;
         }
         source.shots=cuts;
-        session.boundaries.set(source.job,cuts);
+        session.boundaries.set(boundaryKey(source),cuts);
         try{localStorage.setItem(boundaryKey(v),JSON.stringify({source:v.raw,cuts}));}
         catch{status.textContent='조정한 구간은 이 창에서만 유지됩니다.';}
         for(const s of changed){
@@ -389,19 +410,19 @@
       whole.checked=!!count&&count===enabled.length;
       whole.indeterminate=!!count&&!whole.checked;
       whole.disabled=!enabled.length||sending;
-      detail.hidden=!selected.size;
+      detail.hidden=!selected.size||!!source?.legacy;
       quantity.textContent=selected.size+'개 샷 선택';
     }
     function enable(){
-      const disabled=sending||busy||!listReady;
+      const disabled=sending||pending.size>0||busy||!listReady||source?.legacy;
       submit.disabled=disabled||!quote;
       submit.textContent=sending?'제출 중…':'추가 샷 제작';
       wipe.disabled=sending;
       prompts.inert=sending;
       right.inert=sending;
       editor.inert=sending;
-      if(busy && !sending && selected.size && quote)ask.textContent='진행 중인 작업이 끝나면 제작할 수 있습니다.';
-      else if(!busy && quote)ask.replaceChildren();
+      if((busy||pending.size) && !sending && selected.size && quote)ask.textContent='진행 중인 작업이 끝나면 제작할 수 있습니다.';
+      else if(!busy && !pending.size && quote)ask.replaceChildren();
     }
     function invalidate(){
       quoteSerial++;quote=null;
@@ -462,12 +483,13 @@
         ask.textContent='프롬프트와 비용 확인 중…';
         quoteTimer=setTimeout(async()=>{
           try{
-            const q=await post('pickupQuote',{episode,items:fields.map(({item})=>({...item}))});
+            const q=await post('pickupQuote',{episode,limit,items:fields.map(({item})=>({...item}))});
             if(closed||serial!==quoteSerial)return;
+            verify(q);
             if(!q.ticket||!Number.isFinite(q.total)||q.total<0||q.lines?.length!==fields.length)throw Error('비용과 샷 목록을 확인하지 못했습니다.');
             for(const {item,hint,input} of fields){
               const line=q.lines.find(l=>l.id===item.id&&l.num===item.num);
-              if(!line?.prompt||!Number.isFinite(line.seconds))throw Error('추가 샷 프롬프트를 확인할 수 없습니다.');
+              if(!line?.prompt||!Number.isInteger(line.seconds)||line.seconds<1||line.seconds>limit)throw Error('추가 샷 프롬프트를 확인할 수 없습니다.');
               const anchors=(line.frameRoles||[]).map(role=>roleNames[role]).filter(Boolean).join(' + ');
               hint.textContent=[anchors||('참조 '+line.frames+'장'),line.seconds+'초',credits(line.cost)].join(' · ');
               if(input.value!==line.prompt)input.value=line.prompt;
@@ -492,14 +514,14 @@
       request();
     }
     async function start(event){
-      if(!event.isTrusted || !quote || submit.disabled || pending.has(episode) || !selected.size || closed)return;
+      if(!event.isTrusted || !quote || submit.disabled || pending.size || !selected.size || source?.legacy || closed)return;
       const {ticket,total}=quote;
-      pending.add(episode);
+      pending.add(key);
       sending=true;
       invalidate();
       outcome.replaceChildren();
       try{
-        const result=await post('pickupStart',{ticket,approved:true,limit:total});
+        const result=await post('pickupStart',{ticket,episode,approved:true,limit,creditLimit:total});
         if(!result?.started)throw Error('작업 접수 여부를 확인해야 합니다.');
         selected.clear();
         waitingUntil=Date.now()+45000;
@@ -507,16 +529,16 @@
       }catch(e){
         outcome.textContent=e.message;
       }finally{
-        pending.delete(episode);
+        pending.delete(key);
         sending=false;
         if(!closed){
           enable();
           await load(true);
-        }else if(current?.episode===episode)current.afterSubmit();
+        }else current?.afterSubmit(key);
       }
     }
     function displayResults(){
-      const items=pickups.filter(p=>scopeList.some(v=>v.id===p.source));
+      const items=source?.legacy?[]:pickups.filter(p=>scopeList.some(v=>v.id===p.source));
       jobs.hidden=!items.length;
       jobs.replaceChildren();
       if(!items.length)return;
