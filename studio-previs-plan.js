@@ -24,7 +24,7 @@
     ['우산', /우산/u],
     ['립스틱', /립스틱/u],
     ['축구공', /축구공/u],
-    ['컵', /(?:종이컵|커피\s*잔|찻잔|머그잔|컵)/u],
+    ['컵', /(?:종이컵|커피\s*잔|찻잔|머그잔|(?<!월드)컵)/u],
     ['커피', /커피(?!\s*(?:잔|컵|숍|점|색))/u],
     ['식판', /식판/u],
     ['기타', /기타/u],
@@ -120,7 +120,7 @@
     '휴대폰':'phone','사진':'photo','액자':'frame','소포':'parcel','잡지':'magazine','가방':'bag',
     '안경 케이스':'case','필통':'case','시계':'watch','노트북':'laptop','연필':'pencil','지우개':'eraser',
     '볼펜':'pen','휴지':'tissue','지갑':'wallet','우산':'umbrella','립스틱':'lipstick','축구공':'ball',
-    '컵':'cup','커피':'cup','식판':'tray','책':'book','공책':'notebook','편지':'photo',
+    '컵':'cup','커피':'cup','음료':'cup','카페라떼':'cup','홍차':'cup','식판':'tray','책':'book','공책':'notebook','편지':'photo',
   };
   const at = (x, y, facing = 0, pose = 'standing', visible = true) => ({x,y,facing,pose,visible});
   const direction = (a, b) => round(Math.atan2(b.x-a.x,b.y-a.y) * 180 / Math.PI);
@@ -179,10 +179,11 @@
       if(shop)score.set.push(['counter',5,2.45,0],['shelf',7.2,0.2,0]);
       if(dorm)score.set.push(['bed',8.5,1.9,0],['desk',5,0.7,0]);
     }
-    if(bench)score.set.push(['bench',5,2.7,0,180,3.6]);
+    const seatRow=score.set.find(p=>p[0]==='bench')||['bench',5,2.7,0,180,3.6];
+    if(bench&&!score.set.includes(seatRow))score.set.push(seatRow);
     const chairs=score.set.filter(p=>p[0]==='chair');
     if(table&&chairs.length>3)chairs.splice(3,0,...chairs.splice(0,1));
-    let students = 0;
+    let students = 0, crew = 0;
     const staff = n => /선생님|교수|강사|점원|직원|사장/.test(n);
     const count = names.filter(n => !staff(n)||dorm).length;
     for (const name of names) {
@@ -200,6 +201,8 @@
         else if(template&&shop)[x,y,angle]=template.cast['점원']||[5.2,1.65,13];
         else if(template&&table)[x,y,angle]=[3.38,4.87,155];
         else {x=shop?5.2:3.3;y=shop?1.65:.92;angle=13;}
+        // Two members of staff never stand on the same mark.
+        x=clampX(x-(x>5?-.8:.8)*crew++);
       } else {
         students++;
         if(template && (classroom||table||dorm)){
@@ -220,7 +223,7 @@
           angle = col>1?180:0;
           seat(score,x,y,angle);
         } else if (bench) {
-          y=2.7; angle=0; x=5+offset;
+          y=seatRow[2]; angle=turn((seatRow[4]||0)===0&&seatRow[2]>3.5?180:0,0); x=seatRow[1]+offset*.8;
         } else if (shop) { y=3.6; angle=180; }
         if ((classroom || table || bench || sitting) && !late && !/서 있|걸어|뛰어/.test(firstCue)
           && (!template || bench || chairs[i] || !classroom&&!table&&!dorm)) pose='seated';
@@ -742,6 +745,282 @@
     return cuts;
   }
 
+  // Drama coverage. One cut is one camera setup: over-shoulder reverses,
+  // singles, listener close-ups, hand inserts and a few wides. Beats that need
+  // no new picture stay in the running setup. A search over the whole scene
+  // picks the setups, so neighbours differ and nobody swaps screen sides.
+  const phoneTake = /유튜브 채널|셀카|셀프 ?카메라|브이로그|라이브 방송/;
+  const emotive = /놀라|미소|표정|눈물|윙크|웃|당황|멋쩍|머뭇|망설|한숨|긴장|부끄|수줍|실망|감동|설레|기침|재채기|smil|surpris|hesitat|laugh|embarrass|nervous|sigh|tear|react/i;
+  function directCoverage(cuts,title='',authored=false) {
+    const fixed=c=>c.camera.lockFrame||c.camera.path||c.camera.overlay||c.camera.device||c.blackout;
+    if(!cuts.length||cuts.every(c=>c.camera.held||fixed(c)))return cuts;
+    if(phoneTake.test(title)){
+      if(authored)return cuts;
+      // The phone is the camera. It stays at arm's length in one take.
+      const all=cuts.flatMap(c=>c.cast.filter(a=>a.visible));
+      if(!all.length)return cuts;
+      const middle=k=>(Math.min(...all.map(a=>a[k]))+Math.max(...all.map(a=>a[k])))/2;
+      const first=cuts[0].cast.filter(a=>a.visible),lead=first[0]||all[0];
+      const heads=all.map(a=>eyeHeight(a.pose)),wide=Math.max(...all.map(a=>a.x))-Math.min(...all.map(a=>a.x));
+      const yaw=round(first.length>1?turn(Math.atan2(first.reduce((n,a)=>n+Math.sin(deg(a.facing)),0),first.reduce((n,a)=>n+Math.cos(deg(a.facing)),0))*180/Math.PI,0):lead.facing);
+      const kind=first.length>1?'two':'medium',[framing,en]=lens[kind];
+      const base={mode:kind,framing,en,held:false,subjectIds:unique((first.length?first:[lead]).map(a=>a.id)).slice(0,3),
+        targetX:round(middle('x')),targetY:round(middle('y')),targetZ:round((Math.min(...heads)+Math.max(...heads))/2-.14),
+        span:round(Math.max(1.7,wide+1.25)),yaw,pitch:4,fov:55,zoom:1,motion:'static',track:false,overlay:false,lockFrame:true};
+      cuts.forEach((c,i)=>{c.camera={...base,held:i>0};});
+      return cuts;
+    }
+    const eye=(a,start)=>eyeHeight(start?a.fromPose:a.pose);
+    const spot=(a,start)=>({id:a.id,x:start?a.fromX:a.x,y:start?a.fromY:a.y,z:a.name?eye(a,start):(start?a.fromZ:a.z)+.05,
+      facing:start?a.fromFacing:a.facing,actor:!!a.name});
+    // Every point a handed, dropped or thrown object passes through.
+    const travel=p=>{
+      const ends=[...(p.fromVisible||p.arcHeight?[spot(p,true)]:[]),spot(p,false)];
+      const way=(p.path||[]).map(([,x,y,z])=>({id:p.id,x,y,z:z+.05}));
+      if(p.arcHeight&&ends.length>1)for(const t of [.25,.5,.75])way.push({id:p.id,x:p.fromX+(p.x-p.fromX)*t,y:p.fromY+(p.y-p.fromY)*t,
+        z:p.fromZ+(p.z-p.fromZ)*t+p.arcHeight*Math.sin(Math.PI*t)+.08});
+      // An umbrella that opens must show its canopy.
+      if(p.kind==='umbrella'&&p.state==='open')way.push({id:p.id,x:p.x,y:p.y,z:p.z+.95});
+      return [...ends,...way];
+    };
+    const at2=(p,cam,project)=>{const q=project(p.x,p.y,p.z),room=cam.span-q.near;return {u:q.u/room,v:q.v/room,room};};
+    const angle=(a,b)=>Math.atan2(b.x-a.x,b.y-a.y)*180/Math.PI;
+    const beats=cuts.map((cut,index)=>{
+      const seen=cut.cast.filter(a=>a.visible||a.fromVisible), here=cut.cast.filter(a=>a.visible);
+      const by=id=>seen.find(a=>a.id===id);
+      const chosen=cut.camera.subjectIds.map(by).filter(Boolean);
+      const talk=unique(cut.dialogue.filter(l=>!l.offScreen).flatMap(l=>seen.filter(a=>namesInLine(l).includes(a.name))));
+      const moving=seen.filter(a=>a.fromVisible!==a.visible||Math.hypot(a.x-a.fromX,a.y-a.fromY)>.3);
+      const touched=cut.props.filter(p=>p.type!=='fixture'&&p.visible&&((cut.events||[]).some(e=>e.prop===p.id&&e.kind!=='point')||
+        p.path||p.kind==='umbrella'&&!p.fromVisible||p.fromVisible&&p.fromHolderId!==p.holderId));
+      const hands=unique(touched.flatMap(p=>[p.fromHolderId,p.holderId]).map(by).filter(Boolean));
+      const insert=cut.camera.mode==='insert'&&cut.props.find(p=>p.id===cut.camera.subjectIds[0]);
+      const need=insert?[]:unique([...talk,...hands,...(talk.length||hands.length?[]:chosen.slice(0,1)),...moving.filter(a=>chosen.includes(a))]);
+      const hero=talk[0]||chosen[0]||need[0]||here[0]||seen[0];
+      const faces=(a,b)=>Math.abs(turn(a.facing,angle(a,b)));
+      const others=here.filter(a=>a!==hero);
+      const partner=hero&&(chosen.find(a=>a!==hero&&a.visible)||others.filter(a=>faces(hero,a)<50).sort((a,b)=>Math.hypot(a.x-hero.x,a.y-hero.y)-Math.hypot(b.x-hero.x,b.y-hero.y))[0]);
+      return {cut,index,seen,here,chosen,talk,moving,touched,insert,need,hero,partner,mood:emotive.test(cut.cue+' '+cut.action)};
+    });
+    function options(b){
+      const {cut,seen,here,hero,partner,need,touched,insert}=b,out=[];
+      if(fixed(cut)||!hero&&!insert)return [{camera:cut.camera,cost:0,kind:cut.camera.mode,hero:cut.camera.subjectIds[0],fixed:true}];
+      const contact=touched.flatMap(travel);
+      const people=list=>list.flatMap(a=>[...(a.fromVisible?[spot(a,true)]:[]),...(a.visible?[spot(a,false)]:[])]);
+      function add(kind,list,yaw,pitch,fov,base,cost,{over,points,aim}={}){
+        yaw=round(turn(yaw,0));
+        const main=points||people(list), all=[...main,...contact];
+        if(!main.length)return;
+        const mid=v=>(Math.min(...v)+Math.max(...v))/2;
+        const focus=over?people([list[0]]):main;
+        let x=mid(focus.map(p=>p.x)),y=mid(focus.map(p=>p.y)),z=mid(focus.map(p=>p.z));
+        let span=base;
+        const cam={targetX:x,targetY:y,targetZ:z,span,yaw,pitch,fov};
+        const rx=Math.cos(deg(yaw)),ry=-Math.sin(deg(yaw));
+        if(over){
+          // Listener's shoulder on one edge, the speaker on the other third.
+          const face=spot(list[0],false),back=spot(over,false);
+          const q=optics(cam)(back.x,back.y,back.z),side=Math.sign(q.u)||1;
+          let found;
+          for(span=base;span<=base+1.1&&!found;span+=.1)for(const shift of [.08,.13,.18]){
+            const move=side*shift*span, edge=(q.u-move)*side/Math.max(.1,span-q.near);
+            if(edge<.3||edge>.47||span-q.near<.62)continue;
+            found={span:round(span),move};break;
+          }
+          if(!found)return;
+          span=cam.span=found.span;x+=rx*found.move;y+=ry*found.move;
+          cam.targetX=x;cam.targetY=y;cam.targetZ=face.z-span*.055;
+        }else if(list.length===1&&!points){
+          const look=Math.sin(deg(hero.facing-yaw));
+          const move=(Math.abs(look)>.3?Math.sign(look)*.09:0)*span;
+          cam.targetX=x+=rx*move;cam.targetY=y+=ry*move;cam.targetZ=z-span*.075;
+        }else if(!points)cam.targetZ=z-(kind==='wide'?.38:.2);
+        for(const p of all){
+          const q=optics(cam)(p.x,p.y,p.z),top=optics(cam)(p.x,p.y,p.z+(p.actor?.16:.05));
+          const edge=over?.485:.43;
+          span=Math.max(span,Math.abs(q.u)/edge+q.near,Math.abs(q.v)/.45+q.near,Math.abs(top.v)/.47+top.near);
+        }
+        if(span>base*(over?1.2:kind==='wide'?2.3:kind==='close'?1.18:1.5)&&!['two','group'].includes(kind))return;
+        cam.span=Math.ceil(span*100)/100;
+        cost+=(cam.span/Math.max(base,.1)-1)*(kind==='wide'?.6:1.4);
+        const project=optics(cam),d=cam.span/(2*Math.tan(deg(fov)/2));
+        const lx=cam.targetX+Math.sin(deg(yaw))*d*Math.cos(deg(pitch)),ly=cam.targetY+Math.cos(deg(yaw))*d*Math.cos(deg(pitch));
+        const lz=cam.targetZ+d*Math.sin(deg(pitch));
+        if(lz<.42||lz>3.3)return;
+        for(const p of cut.props)if(p.type==='fixture'&&p.height>.4&&/table|desk|counter|bed|shelf|bench/.test(p.kind)){
+          const f=deg(p.facing||0),dx=lx-p.x,dy=ly-p.y;
+          if(Math.abs(dx*Math.cos(f)-dy*Math.sin(f))<(p.width||1)/2+.08&&Math.abs(dx*Math.sin(f)+dy*Math.cos(f))<(p.depth||.6)/2+.08&&lz<(p.z||0)+p.height+.12)return;
+        }
+        // The player cuts away doors and boards only. Any other solid between
+        // the lens and a face would hide it.
+        const block=(p,f)=>{
+          const a=deg(p.facing||0),w=(p.width||1)/2+.04,h=(p.depth||.2)/2+.04,top=(p.z||0)+(p.height||0);
+          for(let i=0;i<24;i++){
+            const t=i/26,dx=lx+(f.x-lx)*t-p.x,dy=ly+(f.y-ly)*t-p.y,z=lz+(f.z-lz)*t;
+            if(z>(p.z||0)&&z<top&&Math.abs(dx*Math.cos(a)-dy*Math.sin(a))<w&&Math.abs(dx*Math.sin(a)+dy*Math.cos(a))<h)return true;
+          }
+        };
+        for(const p of cut.props)if(p.type==='fixture'&&!p.cutaway&&(p.z||0)+(p.height||0)>1.25&&!/^(board|door|glass-entry|window|shelf|mirror)$/.test(p.kind)&&main.some(f=>block(p,f)))return;
+        // The touchline bench is drawn with a back wall and is the only one that has it.
+        if(/운동장/.test(title))for(const p of cut.props)if(p.kind==='bench'&&ly<p.y+.42&&
+          main.some(f=>block({x:p.x,y:p.y+.65,z:.27,height:2.07,width:5.64,depth:.1},f)))return;
+        const ids=(points?[insert.id]:list.map(a=>a.id));
+        for(const a of seen){
+          for(const start of [true,false]){
+            if(!(start?a.fromVisible:a.visible))continue;
+            const body=spot(a,start),q=project(body.x,body.y,body.z),room=cam.span-q.near;
+            if(Math.hypot(body.x-lx,body.y-ly)<(a===over?.3:.55)&&lz<body.z+.3)return;
+            if(room<.12||a===over)continue;
+            const from=q.u/room,bulk=.34/room;
+            // A stranger's head must not fill the foreground.
+            if(!list.includes(a)&&bulk>.2&&Math.abs(from)<.5+bulk/2&&q.v/room>-.75)cost+=(bulk-.2)*(points?8:22);
+            // Nor may a bystander stand mid-frame with the head cut off.
+            if(!list.includes(a)&&Math.abs(from)<.4&&q.v/room>.42)cost+=points?0:4;
+            for(const f of points?main:people(list)){
+              if(f.id===a.id||list.includes(a)&&!points&&Math.abs(body.z-f.z)>.3&&body.z<f.z)continue;
+              const g=project(f.x,f.y,f.z),h=cam.span-g.near;
+              if(q.near<=g.near+.08||Math.abs(body.x-a.x)>.01&&f.x!==a.x&&!start&&false)continue;
+              const top=project(body.x,body.y,body.z+.16);
+              if(top.v/(cam.span-top.near)<g.v/h-.05)continue;
+              const gap=Math.abs(from-g.u/h)-.26/room-.1/h;
+              if(gap<0)cost+=points?3:9;
+            }
+          }
+        }
+        if(!points)for(const p of cut.props)if(/^(guitar|item|bag|parcel|box|magazine)$/.test(p.kind)&&p.visible){
+          const q=project(p.x,p.y,p.z+(p.kind==='guitar'?.5:p.kind==='magazine'?.4:.17)),f=project(spot(list[0],false).x,spot(list[0],false).y,spot(list[0],false).z);
+          if(q.near>f.near+.05&&Math.abs(q.u/(cam.span-q.near)-f.u/(cam.span-f.near))<.16&&
+            q.v/(cam.span-q.near)>f.v/(cam.span-f.near)-.3)cost+=5;
+        }
+        if(['close','medium','ots'].includes(kind)){
+          const off=Math.abs(turn(list[0].facing,yaw));
+          if(off>84)return;
+          cost+=Math.max(0,(off-52)/14)**2+(off<7?.8:0);
+        }
+        if(kind==='two')for(const a of list)cost+=Math.max(0,(Math.abs(turn(a.facing,yaw))-96)/16)**2;
+        if(kind==='group'||kind==='wide')for(const a of list)cost+=Math.max(0,(Math.abs(turn(a.facing,yaw))-100)/30)*2.4/list.length;
+        if(kind==='two'){
+          const [p,q]=list.map(a=>at2(spot(a,false),cam,project).u);
+          cost+=Math.max(0,Math.abs(p-q)-.62)*9;
+        }
+        if(kind==='group'||kind==='wide')for(const a of b.talk)cost+=Math.max(0,(Math.abs(turn(a.facing,yaw))-85)/20)**2;
+        const [framing,en]=lens[kind];
+        for(const k of ['targetX','targetY','targetZ'])cam[k]=round(cam[k]);
+        out.push({kind,hero:points?insert.id:list[0].id,cost,camera:{mode:kind,framing,en,held:false,subjectIds:ids,...cam,zoom:1,motion:'static',track:false,overlay:false,lockFrame:true}});
+      }
+      const talking=b.talk.length>0,first=!b.index,walk=b.moving.length>0;
+      if(insert){
+        const p=[...(insert.fromVisible?[spot(insert,true)]:[]),...(insert.visible?[spot(insert,false)]:[])];
+        for(const yaw of [cut.camera.yaw,-45,-20,20,45,100,-100,150,-150])for(const pitch of [16,30])
+          add('insert',[],yaw,pitch,27,.95,Math.abs(turn(yaw,cut.camera.yaw))/90,{points:p});
+        return out.length?out:[{camera:cut.camera,cost:0,kind:'insert',hero:insert.id}];
+      }
+      const everyone=first?here.length?here:seen:unique([...need,...b.chosen,...here]);
+      if(first||walk||b.index%9===0||!talking)
+        for(const yaw of [-42,-22,0,22,42,-65,65,-90,90,-120,120,-150,150,180])for(const pitch of [7,17])
+          add('wide',everyone,yaw,pitch,56,4.4,first?0:walk?1:3.4);
+      if(first&&out.length)return out;
+      const many=unique([...need,...b.chosen]);
+      if(many.length>2)for(let yaw=-160;yaw<=180;yaw+=20)add('group',many,yaw,8,48,2.5,talking&&b.talk.length<2?1.6:.4);
+      if(need.length<3&&hero){
+        if(partner){
+          const pair=[hero,partner],axis=angle(hero,partner);
+          const size=Math.max(1.7,Math.hypot(hero.x-partner.x,hero.y-partner.y)*.9+.7);
+          for(const d of [-125,-90,-60,60,90,125])add('two',pair,axis+d,d%60?5:9,39,size,touched.length||b.talk.length>1?0:talking?1.5:1.9);
+          if(need.every(a=>pair.includes(a))&&b.talk.length<2&&!touched.length&&!b.moving.includes(hero))for(const d of [-34,-27,-20,20,27,34])for(const pitch of [3,9])
+            add('ots',pair,axis+d,pitch,31,1.35,talking?.1:1.3,{over:partner});
+        }
+        if(need.every(a=>a===hero))for(const d of [-58,-42,-26,-12,12,26,42,58]){
+          add('medium',[hero],hero.facing+d,4,34,1.55,talking?.7:1);
+          add('medium',[hero],hero.facing+d,-7,39,1.45,talking?1:1.2);
+          add('close',[hero],hero.facing+d,2,25,1.04,b.mood?-.5:talking?.5:.7);
+        }
+        // A silent beat can belong to the listener.
+        if(!talking&&!touched.length&&partner&&b.mood)for(const d of [-42,-22,22,42])
+          if(b.chosen.includes(partner))add('close',[partner],partner.facing+d,2,25,1.04,.5);
+      }
+      if(!out.length)for(let yaw=-160;yaw<=180;yaw+=20)for(const pitch of [8,20])add('group',need.length?need:[hero],yaw,pitch,48,2.5,3);
+      if(!out.length)return [{camera:{...cut.camera,held:false},cost:8,kind:cut.camera.mode,hero:cut.camera.subjectIds[0]}];
+      for(const o of out)if(o.kind===cut.camera.mode)o.cost-=.5;
+      return out;
+    }
+    const pairs=(b,cam)=>{
+      const project=optics(cam),rows=[];
+      for(const start of [true,false]){
+        const p=cam.subjectIds.map(id=>b.cut.cast.find(a=>a.id===id)).filter(a=>a&&(start?a.fromVisible:a.visible)).map(a=>{
+          const s=spot(a,start);return {k:a.id+'@'+s.x+','+s.y,u:at2(s,cam,project).u};}).sort((a,b)=>a.k<b.k?-1:1);
+        for(let i=0;i<p.length;i++)for(let j=0;j<i;j++)if(Math.abs(p[i].u-p[j].u)>.014)rows.push([p[j].k+'|'+p[i].k,p[i].u>p[j].u]);
+      }
+      return rows;
+    };
+    // Can this beat play inside a setup that is already running?
+    function holds(b,cam){
+      if(fixed(b.cut)||b.insert&&cam.subjectIds[0]!==b.insert.id)return b.cut.blackout&&!b.cut.camera.lockFrame?0:Infinity;
+      if(cam.mode==='insert')return b.insert&&!b.talk.length?0:Infinity;
+      const project=optics(cam);
+      const list=[...b.need.flatMap(a=>[...(a.fromVisible?[spot(a,true)]:[]),...(a.visible?[spot(a,false)]:[])]),
+        ...b.touched.flatMap(travel)];
+      for(const id of cam.subjectIds){const a=b.cut.cast.find(v=>v.id===id);if(!a?.visible&&!a?.fromVisible)return Infinity;
+        for(const start of [true,false])if(start?a.fromVisible:a.visible)list.push(spot(a,start));}
+      if(cam.mode==='ots'&&(b.touched.length||b.moving.includes(b.hero)))return Infinity;
+      for(const p of list){const q=at2(p,cam,project);if(q.room<.2||Math.abs(q.u)>.48||Math.abs(q.v)>.47)return Infinity;}
+      for(const a of b.talk)if(!cam.subjectIds.includes(a.id)||Math.abs(turn(a.facing,cam.yaw))>98)return Infinity;
+      const hero=b.cut.cast.find(a=>a.id===cam.subjectIds[0]);
+      if(['close','medium','ots'].includes(cam.mode)&&hero&&Math.abs(turn(hero.facing,cam.yaw))>=98)return Infinity;
+      return (b.hero&&!cam.subjectIds.includes(b.hero.id)?3:0)+(b.talk.length&&cam.mode==='wide'?3:0)+(b.mood&&!['close','medium'].includes(cam.mode)?.9:0);
+    }
+    let states=[{cost:0,order:new Map(),path:[],recent:[],run:0}];
+    for(const b of beats){
+      const choices=options(b).map(o=>({...o,rows:pairs(b,o.camera)})),next=[];
+      const seconds=Math.max(b.cut.minSeconds||0,b.cut.duration);
+      for(const s of states){
+        const last=s.recent[0];
+        const push=(o,cost,held)=>{
+          let order=s.order;
+          for(const [k,right] of o.rows){
+            const old=order.get(k);
+            if(old===undefined){if(order===s.order)order=new Map(order);order.set(k,right);}
+            else if(old!==right)cost+=o.fixed?0:80;
+          }
+          next.push({cost:s.cost+cost,order,run:held?s.run+seconds:seconds,
+            recent:held?s.recent:[o,...s.recent].slice(0,6),path:[...s.path,{camera:o.camera,held}]});
+        };
+        for(const o of choices){
+          let cost=o.cost+.9;
+          if(last){
+            const a=last.camera,c=o.camera,delta=Math.abs(turn(c.yaw,a.yaw)),ratio=Math.max(a.span/c.span,c.span/a.span);
+            if(!o.fixed&&delta<30&&Math.abs(c.pitch-a.pitch)<20&&ratio<1.4)cost+=60;
+            if(o.kind===last.kind)cost+=o.kind==='ots'&&o.hero!==last.hero?.35:1.3;
+            if(o.hero===last.hero)cost+=ratio<1.35?1.2:.4;
+            if(s.run<1.7)cost+=(1.7-s.run)*3;
+            s.recent.forEach((r,i)=>{
+              if(i&&o.kind==='wide'&&r.kind==='wide'&&Math.abs(turn(r.camera.yaw,c.yaw))<30)cost+=4;
+              if(!i--)return;
+              if(r.kind===o.kind)cost+=.35/(i+1);
+              if(r.hero===o.hero&&r.kind===o.kind&&Math.abs(turn(r.camera.yaw,c.yaw))<14)cost+=.9/(i+1);
+            });
+          }
+          push(o,cost,false);
+        }
+        if(last&&!b.cut.breakBefore&&!b.cut.jump){
+          const cost=holds(b,last.camera);
+          if(cost<Infinity)push({...last,rows:pairs(b,last.camera)},cost+Math.max(0,s.run+seconds-6)*.7+(s.run>2.2?.9:0),true);
+        }
+      }
+      next.sort((a,b)=>a.cost-b.cost);
+      // Keep a spread of last setups; near-identical paths would fill the beam.
+      const kept=new Map();states=[];
+      for(const s of next){
+        const key=s.recent[0].kind+s.recent[0].hero+Math.round(s.recent[0].camera.yaw/20),n=kept.get(key)||0;
+        if(n>=2)continue;
+        kept.set(key,n+1);states.push(s);
+        if(states.length>=40)break;
+      }
+    }
+    states[0].path.forEach((p,i)=>{cuts[i].camera=p.held?{...cuts[i-1].camera,held:true}:{...p.camera,held:false};});
+    return cuts;
+  }
+
   function setProp(prop,value,cast) {
     prop.visible=value!==false;
     prop.holderId=null;
@@ -817,14 +1096,20 @@
       return {side,text:a.name+' '+(posture==='ground'?'seated on the ground':posture)+' '+placement};
     }).sort((a,b)=>a.side-b.side).map(o=>o.text).join(', ');
   }
+  // The storyboard label always names the picture that is drawn.
+  function labelShot(shot,cut) {
+    const c=shot.conti,cam=cut.camera;
+    const names=cam.subjectIds.map(id=>[...cut.cast,...cut.props].find(a=>a.id===id)).map(a=>a?.name||a?.label).filter(Boolean);
+    c.same_camera=!!cam.held;
+    c.frame=(cam.held?'유지 · ':'')+(cam.framing||'')+(names.length?' · '+names.join(' · '):'');
+    c.camera='수평 '+Math.round(cam.yaw)+'° · 내려보기 '+cam.pitch+'° · 화각 '+cam.fov+'°';
+  }
+
   function applyDirection(shot,cut,subjects) {
     const c=shot.conti,cam=cut.camera;
-    const names=subjects.join(' · ');
     const change=cam.held?'구도 유지':cam.mode==='insert'?'손과 소품의 정보':cam.mode==='wide'?'공간과 동선':
       cam.mode==='close'?'표정과 시선':cam.mode==='ots'?'상대 어깨 너머의 반응':'인물 사이의 시선과 행동';
-    c.same_camera=cam.held;
-    c.frame=(cam.held?'유지 · ':'')+cam.framing+(names?' · '+names:'');
-    c.camera='수평 '+cam.yaw+'° · 내려보기 '+cam.pitch+'° · 화각 '+cam.fov+'°';
+    labelShot(shot,cut);
     c.transition=change;
     c.detail.relationship=cut.action;
     c.previs_blocking={opening:blocking(cut,true),closing:blocking(cut,false)};
@@ -996,6 +1281,7 @@
     });
     alignCameras(cuts,score.axisYaw,score.beats);
     frameInteractions(cuts);
+    directCoverage(cuts,scene.title,authored);
     for(const [index,cut] of cuts.entries()){
       const names=score.beats[index][1];
       const subjects=Array.isArray(names)?names:names.trim().split(/\s+/).filter(Boolean);
@@ -1023,6 +1309,6 @@
     }
     return {scenes,cuts};
   }
-  root.StudioPrevisPlan=Object.freeze({build,timeline,frameInteractions});
+  root.StudioPrevisPlan=Object.freeze({build,timeline,frameInteractions,directCoverage,labelShot});
   if(typeof module==='object' && module.exports)module.exports=root.StudioPrevisPlan;
 })(globalThis);

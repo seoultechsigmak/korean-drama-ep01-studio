@@ -149,6 +149,13 @@
         }
         if(key==='1-1' && scene.id==='S06' && i===2)c.blackoutAt=0;
       }
+      if(insideSelfie(key,scene.id)) {
+        // The phone stands on the desk for the whole vlog. Only photo inserts leave it.
+        const base=result.cuts.filter(c=>c.camera.mode!=='insert')[3].camera;
+        result.cuts.forEach((c,i)=>{if(c.camera.mode!=='insert')c.camera={...base,held:i>0&&result.cuts[i-1].camera.mode!=='insert'};});
+      }
+      const originals=data.items.filter(s=>s.leaf && s.parent===scene.id);
+      result.cuts.forEach((c,i)=>{if(c.camera.lockFrame||insideSelfie(key,scene.id))root.StudioPrevisPlan.labelShot(originals[i],c);});
       scenes.push(result.scene);
       cuts.push(...result.cuts);
     }

@@ -143,7 +143,7 @@ function checkEdits(limit,version) {
     const blocks=groups=>groups.map(g=>g.text.match(direction));
     assert.deepEqual(blocks(replacement),blocks(all));
     assert.match(source,/^P01 .*컵.*트랑.*나디아.*grip/m);
-    for(const invalid of [source.replace('P03 · SH02','P03 · SH03'),source.replace(/^P02 .+\n/m,''),
+    for(const invalid of [source.replace('P03 · SH03','P03 · SH02'),source.replace(/^P02 .+\n/m,''),
       source.replace(direction,'')])assert.ok(preview(invalid).errors.length,'missing direction accepted');
     const custom=change(source.replace(/^P01 .+$/m,'$& 손의 접촉을 유지한다.'));
     assert.ok(custom.prompt.includes('손의 접촉을 유지한다.'));
@@ -174,10 +174,10 @@ function checkEdits(limit,version) {
   assert.deepEqual(voices(speaker),['나디아','트랑']);
   assert.equal(speaker.warnings.some(w=>w.includes('화자')),version===2);
 
-  // Move a panel boundary inside a single shot without inventing another cut.
+  // Move a cut point without inventing another cut.
   const timing=change(source.replace('2.10–3.40s','2.10–3.50s').replace('3.40–5.00s','3.50–5.00s'));
   assert.deepEqual(current(timing).map(e=>[e.start,e.end]),[[0,2.1],[2.1,3.5],[3.5,5]]);
-  assert.deepEqual(timing.shots,baseline.shots);
+  assert.deepEqual(timing.shots,[{num:1,start:0,end:2.1},{num:2,start:2.1,end:3.5},{num:3,start:3.5,end:5}]);
   assert.ok(plans('9-1',all)[0].prompt===baseline.prompt,'edited plan leaked into defaults');
 }
 

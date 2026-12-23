@@ -35,6 +35,18 @@ for (const [key, expected] of Object.entries({'1-1':62, '1-2':143, '2-1':112, '2
   assert.deepEqual(groups.flatMap(g=>g.shot_ids),ids.flatMap(id=>id==='S06-BC002'?[id,id]:[id]),key);
   assert.ok(groups.every(g=>g.limit===30 && g.generation_seconds<=30 && g.promptVersion===2));
   if (key==='2-1')assert.deepEqual(groups.map(g=>g.shot_ids.length),[11,9,9,11,9,10,4,9,8,6,10,10,10,8,6,9,8]);
+  // The desk phone vlogs of 1-1, 1-2 and 2-3 keep one camera.
+  const staged=(data.previs_plan||data.review_plan).cuts;
+  for(const scene of new Set(staged.map(c=>c.sceneId))) {
+    if([key==='1-2'?'S07':'S06','S306','E2-1-S06','E2-2-S06'].includes(scene))continue;
+    const setups=staged.filter(c=>c.sceneId===scene && !c.camera.held);
+    for(const [i,cut] of setups.entries()) {
+      const a=setups[i-1]?.camera,b=cut.camera;
+      if(!a||a.mode==='insert'||b.mode==='insert')continue;
+      assert.ok(Math.abs((b.yaw-a.yaw+540)%360-180)>=30 || Math.abs(b.pitch-a.pitch)>=20 ||
+        Math.max(a.span/b.span,b.span/a.span)>=1.4,key+' '+cut.id+' repeats the last setup');
+    }
+  }
   if (key==='2-1') {
     // A cut is a change of camera. Two setups in a row must differ in angle, height or size.
     // S#6 is one fixed phone take.
@@ -86,9 +98,9 @@ assert.equal(original.duration, 33.467);
 const ep = {...episodes['2-2'],team_prompt_groups:StudioEpisodeBuilder.frontGroups(episodes['2-2'],45)};
 const [first, second] = ep.team_prompt_groups;
 const review = (text, group = first) => StudioShotPlan.build(ep, '2-2', group, text);
-assert.deepEqual(review().shots[6], {num:7, start:14.1, end:22});
-assert.equal(review().shots.length, 13);
-assert.equal(review().duration, 43.5);
+assert.deepEqual(review().shots[4], {num:5, start:10.5, end:14.1});
+assert.equal(review().shots.length, 12);
+assert.equal(review().duration, 40.7);
 assert.equal(review(undefined, second).previousId, first.id);
 assert.ok(review(second.text.replaceAll('@VIDEO1', ''), second).errors.length);
 const changed = review(first.text.replace('0.00–2.30s', '0.00–2.10s').replace('2.30–4.70s', '2.10–4.70s'));
@@ -98,9 +110,9 @@ assert.equal(changed.shots[0].end, 2.1);
 assert.equal(changed.shots[1].start, 2.1);
 assert.equal(review().shots[0].end, 2.3);
 assert.ok(review(first.text.replace('0.00–2.30s', '0.00–2.10s')).errors.length);
-assert.ok(review(first.text.replace('CONTINUE SHOT 07', 'CONTINUE SHOT 08')).errors.length);
-assert.ok(review(first.text.replace('43.50s', '42.70s')).errors.length);
-assert.ok(review(first.text.replace('42.50–43.50s', '41.50–43.50s')).errors.length);
+assert.ok(review(first.text.replace('CONTINUE SHOT 05', 'CONTINUE SHOT 06')).errors.length);
+assert.ok(review(first.text.replace('40.70s', '39.90s')).errors.length);
+assert.ok(review(first.text.replace('39.70–40.70s', '38.70–40.70s')).errors.length);
 assert.ok(review(first.text + '\n@VIDEO3').errors.length);
 assert.ok(review('').errors.length);
 const untimed = review('카메라 고정, 같은 구도 유지.');
@@ -231,7 +243,7 @@ for (const [episode, data] of Object.entries({...episodes, '5-1':incoming})) {
   }
 }
 // These totals compare the alternate layouts for migration, independent of the active desk above.
-assert.deepEqual(stats[45],{groups:57, shots:483, linked:26});
+assert.deepEqual(stats[45],{groups:57, shots:478, linked:26});
 assert.deepEqual(stats[30],{groups:87, shots:487, linked:56});
 const durations = (ep,limit,scene,api=StudioVariants.groups) => api(episodes[ep],ep,limit)
   .filter(g=>g.scene_id.endsWith('-S'+scene)).map(g=>g.generation_seconds);

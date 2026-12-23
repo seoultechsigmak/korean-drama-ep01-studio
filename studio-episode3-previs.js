@@ -69,6 +69,13 @@
         const before = { ...mark };
         const next = stage.props?.[key] || {};
         applyState(mark, next, ["startDelay", "endAt", "releaseAt", "fall", "arcHeight", "stateAt"]);
+        // A carried object goes where its holder goes and turns with them.
+        const holder = actors.get(mark.holder);
+        if (holder && mark.type !== "fixture") {
+          const reach = mark.forwardOffset ?? 0.42, turn = holder.facing * Math.PI / 180;
+          const x = holder.x + reach * Math.sin(turn), y = holder.y + reach * Math.cos(turn);
+          if (Math.hypot(mark.x - x, mark.y - y) > 0.6) { mark.x = x; mark.y = y; }
+        }
         return { ...mark, fromX: before.x, fromY: before.y, fromZ: before.z, fromFacing: before.facing, fromVisible: before.visible,
           fromScreen: before.screen, fromHand: before.hand, fromState: before.state,
           holderId: actors.get(mark.holder)?.id, fromHolderId: actors.get(before.holder)?.id,
@@ -108,6 +115,8 @@
       scenes.push({ id: spec.id, title: scene.title, stage });
       const group=sceneCuts(spec, byNumber, covered);
       globalThis.StudioPrevisPlan?.frameInteractions?.(group,stage);
+      globalThis.StudioPrevisPlan?.directCoverage?.(group, scene.title, true);
+      for (const cut of group) globalThis.StudioPrevisPlan?.labelShot?.(byNumber.get(cut.number), cut);
       cuts.push(...group);
     }
     if (shots.length !== cuts.length || shots.some((shot, index) => shot.id !== cuts[index].id)) {

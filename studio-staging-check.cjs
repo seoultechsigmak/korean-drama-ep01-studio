@@ -330,7 +330,7 @@ for(const [place,expected] of [['강의실','한국어 강의실'],['운동장 �
     assert.equal(clips.length,1);
     const [p]=clips;
     assert.deepEqual(p.errors,[]);
-    assert.match(checkMotion(p),/SH01 \| panels 1 \| #1 트랑이 컵을 들고 나디아에게 건넨다.*컵 트랑 right hand → 나디아 right hand, handoff, receiving grip before release/);
+    assert.match(checkMotion(p),/SH01 \| panels 1(?:,2)? \| #1 트랑이 컵을 들고 나디아에게 건넨다.*컵 트랑 right hand → 나디아 right hand, handoff, receiving grip before release/);
     assert.deepEqual(p.motion,{level:'handoff',target:30,exception:false});
     assert.ok(p.duration<=30);
     assert.equal(p.prompt.split('Spoken once by 나디아: “안녕.”').length,2);

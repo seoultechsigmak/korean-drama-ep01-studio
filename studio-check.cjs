@@ -98,7 +98,7 @@ const pencil=exchange.props.find(p=>p.label==='연필');
 assert.equal(pencil.fromHolderId,exchange.cast.find(a=>a.name==='나디아').id);
 assert.equal(pencil.holderId,exchange.cast.find(a=>a.name==='트랑').id);
 const rain=ep.previs_plan.cuts.find(c=>c.id==='E2-2-S05-C10');
-assert.equal(rain.camera.mode,'two');
+assert.ok(['two','group','wide'].includes(rain.camera.mode));
 assert.ok(rain.props.some(p=>p.kind==='umbrella'&&p.state==='open'));
 const changed=structuredClone(model.initialSources.find(s=>s.number==='2-2'));
 changed.paragraphs.find(p=>p.text.includes('시작되기 직전')).text+=' 아침.';
@@ -108,7 +108,26 @@ assert.equal(revised.previs_plan.scenes[1].authored,true);
 const fresh=build({number:'4-1',title:'리허설',paragraphs:['S#1. 강의실 / 낮','- 등장인물: 트랑 / 나디아','트랑이 나디아를 바라본다.','트랑\t안녕하세요?','나디아\t네.'].map(text=>({text}))});
 checkScenes(fresh,current('4-1',fresh));
 assert.ok(fresh.previs_plan.cuts[0].cast.every(a=>a.pose==='seated'));
-assert.ok(fresh.previs_plan.cuts.some(c=>c.camera.mode==='two'));
+assert.ok(fresh.previs_plan.cuts.some(c=>['wide','two','group'].includes(c.camera.mode)));
+// Any script, uploaded or built in, is staged as coverage: every cut is a new camera setup.
+const coverage=(plan,name)=>{
+  for(const scene of plan.scenes) {
+    if(/유튜브 채널|셀카|셀프 ?카메라|브이로그|라이브 방송/.test(scene.title))continue;
+    const setups=plan.cuts.filter(c=>c.sceneId===scene.id && !c.camera.held);
+    for(const [i,c] of setups.entries()) {
+      const b=c.camera,a=setups[i-1]?.camera;
+      if(b.mode==='insert')continue;
+      assert.ok(b.lockFrame,name+' '+c.id+' not staged');
+      if(a&&a.mode!=='insert')assert.ok(Math.abs((b.yaw-a.yaw+540)%360-180)>=30 || Math.abs(b.pitch-a.pitch)>=20 ||
+        Math.max(a.span/b.span,b.span/a.span)>=1.4,name+' '+c.id+' repeats the last setup');
+    }
+  }
+};
+for(const s of model.initialSources)coverage(build(s).previs_plan,s.number);
+const talk=build({number:'4-3',title:'리허설',paragraphs:['S#1. 카페 / 낮','- 등장인물: 트랑 / 나디아','두 사람이 마주 앉아 있다.',
+  '트랑\t안녕하세요? 저는 트랑이에요.','나디아\t안녕하세요? 저는 나디아예요.','트랑\t커피 좋아해요?','나디아\t네. 아주 좋아해요.','트랑이 웃는다.'].map(text=>({text}))});
+coverage(talk.previs_plan,'4-3');
+assert.ok(new Set(talk.previs_plan.cuts.map(c=>c.camera.mode)).size>=3);
 assert.ok(current('4-1',fresh)[0].text.includes('안녕하세요?'));
 const withHeadings=build({number:'4-2',title:'리허설',filename:'script.md',paragraphs:[
   '## ACT 1. 도입','S#1. 강의실 / 낮','트랑\t안녕하세요?',
