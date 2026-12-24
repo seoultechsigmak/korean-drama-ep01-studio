@@ -45,11 +45,10 @@ body .layout>aside{top:0;background:#f6f8f8;padding:24px 17px;border-right:1px s
 #navigation,#desk-controls{flex-shrink:0}
 #desk-controls{margin:18px 0;padding:15px 5px 0;border-top:1px solid #d6dfdf;font-size:13px}
 #desk-selection{font-weight:700}
-#desk-films{grid-column:1/-1;font-size:14px}
-#desk-films[hidden]{display:none}
-#desk-films summary{cursor:pointer;padding:6px 0}
-#desk-films input{flex:none;margin:0}
-#desk-films label{display:inline-flex;align-items:center;gap:6px;min-height:32px;margin-right:18px}
+.film-picks{display:flex;flex-wrap:wrap;gap:2px 10px;padding:0 0 6px 33px;font-size:13px}
+.film-picks label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;min-height:32px;cursor:pointer}
+.film-picks input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--accent)}
+#navigation .film-picks small:not(:empty){display:inline;font-size:12px;color:#386553}
 #desk-checks{grid-column:1/-1;overflow-wrap:anywhere}
 #desk-checks details{margin:7px 0;padding:7px 9px;background:#fff6e7;border-radius:6px;color:#7d4613}
 #desk-checks summary{cursor:pointer;font-weight:700}
@@ -97,7 +96,7 @@ body .layout>aside{top:0;background:#f6f8f8;padding:24px 17px;border-right:1px s
 #prompt-list .prompt-actions>button{color:var(--accent);font-weight:650}
 #prompt-list textarea{font-size:14px;line-height:1.65}
 #prompt-list .variant-note{display:none}
-body[data-screen=films] :is(.scene-check,.scene-caption,.section-head){display:none}
+body[data-screen=films] :is(.scene-check,.film-picks,.scene-caption,.section-head){display:none}
 body[data-screen=films] #films-panel{margin-top:18px}
 body[data-screen=films] .nav-all .nav-name{font-size:0}
 body[data-screen=films] .nav-all .nav-name:before{content:"전체 씬";font-size:14px}
@@ -124,6 +123,7 @@ body[data-screen=films] .nav-all .nav-name:before{content:"전체 씬";font-size
  #navigation .scene-list{display:contents}
  #navigation .scene-entry{min-width:max-content;background:white;border:1px solid var(--line);border-radius:6px;padding:0 8px}
  #navigation .scene-entry:has(.active){background:#deefe8}
+ .film-picks{flex-wrap:nowrap;align-items:center;min-width:max-content;padding:0 8px}
  #navigation .nav-name{max-width:115px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
  #navigation .nav-button{min-height:34px;padding:8px 2px}
  #desk-controls{display:grid;grid-template-columns:1fr auto;gap:0 8px;margin:10px 0 0;padding:8px 0 0}

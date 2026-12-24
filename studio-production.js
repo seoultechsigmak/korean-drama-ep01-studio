@@ -367,7 +367,7 @@
         card.querySelector('.prompt-actions').prepend(open);
       }
     }
-    if(view.selected&&view.tab!=='films')filmList();
+    if(view.selected&&view.tab!=='films')counts();
     const status=el('div',undefined,'work-state');
     const tools=el('div',undefined,'work-tools');
     const mode=state.control;
@@ -426,45 +426,59 @@
   }
   // Films the user left out of a chosen scene. A new split makes new groups and starts over.
   const skipped=new WeakSet();
-  const inScenes=()=>view.groups.filter(g=>view.selected.has(g.scene_id));
-  function selected(){return inScenes().filter(g=>!skipped.has(g));}
-  function filmList(){
-    let box=$('desk-films');
-    if(!box){box=el('details');box.id='desk-films';$('desk-selection').after(box);}
-    const groups=inScenes(),made=new Set(jobsFor(view).map(x=>x.id)),again=g=>made.has(storedId(g.id,view.limit));
-    const key=JSON.stringify(groups.map(g=>[g.id,again(g)]));
-    box.hidden=!groups.length;
-    const label=()=>{
-      const now=selected(),old=now.filter(again).length;
-      box.firstChild.textContent='제작할 영상 '+now.length+'개'+(old?' · 다시 만드는 영상 '+old+'개':'');
-    };
-    if(box.dataset.key!==key){
-      box.dataset.key=key;
-      const rows=groups.map(g=>{
-        const pick=el('input'),row=el('label'),[,scene,number]=/-S0*(\d+)-.*G0*(\d+)$/.exec(storedId(g.id,view.limit));
-        pick.type='checkbox';pick.checked=!skipped.has(g);
-        pick.onchange=()=>{if(pick.checked)skipped.delete(g);else skipped.add(g);label();invalidate();};
-        row.append(pick,' S#'+scene+' 영상 '+number+(again(g)?' · 새 버전':''));
-        return row;
-      });
-      box.replaceChildren(el('summary'),...rows);
+  const inScene=scene=>view.groups.filter(g=>g.scene_id===scene);
+  function selected(){return view.groups.filter(g=>view.selected.has(g.scene_id)&&!skipped.has(g));}
+  function pickScene(scene,on){
+    for(const g of inScene(scene))skipped.delete(g);
+    if(on)view.selected.add(scene);else view.selected.delete(scene);
+  }
+  function pickFilm(g,on){
+    const scene=g.scene_id;
+    // Ticking one film of an unticked scene chooses that film alone.
+    if(on&&!view.selected.has(scene)){for(const x of inScene(scene))skipped.add(x);view.selected.add(scene);}
+    if(on)skipped.delete(g);else skipped.add(g);
+    if(inScene(scene).every(x=>skipped.has(x)))pickScene(scene,false);
+  }
+  function filmPicks(){
+    for(const old of document.querySelectorAll('.film-picks'))old.remove();
+    for(const scene of view.scenes){
+      const films=inScene(scene),entry=$('navigation').querySelector('.scene-check[data-scene="'+CSS.escape(scene)+'"]')?.closest('.scene-entry');
+      if(films.length<2||!entry)continue;
+      const box=el('div',undefined,'film-picks');
+      for(const g of films){
+        const pick=el('input'),row=el('label'),id=storedId(g.id,view.limit),number=+/G(\d+)$/.exec(id)[1];
+        pick.type='checkbox';pick.dataset.film=id;
+        pick.setAttribute('aria-label',entry.querySelector('.nav-index').textContent+' 영상 '+number+' 제작');
+        pick.onchange=()=>{pickFilm(g,pick.checked);counts();invalidate();};
+        row.append(pick,el('span','영상 '+number),el('small'));
+        box.append(row);
+      }
+      entry.after(box);
     }
-    label();
   }
   function counts(){
-    const picks=[...document.querySelectorAll('.scene-check')];
-    for(const b of picks){
-      b.checked=b.dataset.scene?view.selected.has(b.dataset.scene):view.selected.size===view.scenes.length;
-      b.indeterminate=!b.dataset.scene&&view.selected.size>0&&!b.checked;
+    const made=new Set(jobsFor(view).map(x=>x.id)),refused=new Set((state?.history||[]).filter(x=>x.stage==='생성 거절').map(x=>x.id));
+    const now=selected(),chosen=new Set(now.map(g=>storedId(g.id,view.limit)));
+    const whole=scene=>view.selected.has(scene)&&!inScene(scene).some(g=>skipped.has(g));
+    for(const b of document.querySelectorAll('.scene-check')){
+      const scene=b.dataset.scene;
+      b.checked=scene?whole(scene):view.scenes.length>0&&view.scenes.every(whole);
+      b.indeterminate=!b.checked&&(scene?view.selected.has(scene):view.selected.size>0);
     }
-    $('desk-selection').replaceChildren(el('span',view.selected.size+'개 씬 선택'),el('small',StudioAssets.title(view.limit)));
-    filmList();
+    for(const b of document.querySelectorAll('.film-picks input')){
+      const id=b.dataset.film;
+      b.checked=chosen.has(id);
+      b.parentElement.lastChild.textContent=made.has(id)?'만듦':refused.has(id)?'반려':'';
+    }
+    const old=[...chosen].filter(id=>made.has(id)).length;
+    $('desk-selection').replaceChildren(el('span',view.selected.size+'개 씬 · 영상 '+now.length+'개'),el('small',StudioAssets.title(view.limit)),
+      ...(old?[el('small','다시 만드는 영상 '+old+'개')]:[]));
   }
   function clear(){
     ++seq;clearInterval(quoteStage);clearTimeout(scheduled);estimate=null;view=null;
     resetRescue();
     hero().disabled=true;$('desk-refs').replaceChildren();$('desk-assets').replaceChildren();$('desk-estimate').replaceChildren();
-    $('desk-checks')?.replaceChildren();$('desk-films')?.remove();
+    $('desk-checks')?.replaceChildren();for(const x of document.querySelectorAll('.film-picks'))x.remove();
     $('desk-options').hidden=true;$('studio-status').replaceChildren();
   }
   function invalidate(delay=550,reuse=null){
@@ -772,13 +786,11 @@
       const id=b.dataset.scene;
       b.disabled=!!id&&!v.scenes.includes(id);
       b.onchange=()=>{
-        for(const scene of (id?[id]:v.scenes)){
-          if(b.checked)v.selected.add(scene);else v.selected.delete(scene);
-        }
+        for(const scene of (id?[id]:v.scenes))pickScene(scene,b.checked);
         counts();invalidate();
       };
     }
-    counts();
+    filmPicks();counts();
     if(v.tab==='prompts')renderPrompts(v);
     if(v.tab==='films')$('studio-status').hidden=false;
     if(v.tab==='films')window.StudioFilms.render({...v,panel:$('films-panel'),state,post});
