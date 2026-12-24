@@ -47,6 +47,11 @@
     return results;
   }
 
+  const GENERATED_LINK=/^Match the exact camera position and framing of the last frame of @VIDEO1\. Continue the same shot\.$/;
+
+  const keepKey=g=>'keep-previous:'+g.id;
+  function keepPrevious(g){try{return root.localStorage.getItem(keepKey(g))==='1'}catch{return false}}
+
   function compile(data,groups,plans,selected){
     const plan=data.previs_plan||data.review_plan;
     const cuts=new Map((plan?.cuts||[]).map(c=>[c.id,c]));
@@ -73,7 +78,6 @@
         if(!g||!plan)throw Error('검토한 프리비즈가 없어 생성할 수 없습니다.');
         const board=stageEntries(g,p,plan,cuts,parts);
         const audit=root.StudioStageText.audit(board,previousCut,g.adaptive!==false);
-        const before=previousCut;
         previousCut=board.entries.at(-1).cut;
         p.previsAudit=audit;
         p.errors.push(...audit.errors.map(msg=>'프리비즈 자체 검수 · '+msg));
@@ -108,12 +112,12 @@
           label:'프리비즈 구도표 · S#'+p.scene+' 묶음 '+p.sequence,previsSheet:true,board,boardId:p.id});
         p.refs=[...[...inventory.values()].map(r=>({...r,inherited:firstGroup.get(r.assetKey)<p.sequence})),
           ...p.refs.filter(r=>!image(r))];
-        // The earlier clip only helps when the same person carries on from it.
-        const start=board.entries[0].cut;
-        const seen=c=>new Set(c.camera.mode==='insert'?[]:c.camera.subjectIds?.length?c.camera.subjectIds:c.cast.filter(x=>x.visible!==false).map(x=>x.id));
-        const carried=before&&!start.jump&&[...seen(start)].some(id=>seen(before).has(id));
-        const body=p.prompt.replace(/^@VIDEO1[ \t]*=[^\n]*\n?/gm,'');
-        if(p.previousId&&!carried&&!/@VIDEO1/i.test(body)){
+        // Every clip stands on its own unless a person turns the earlier clip on:
+        // an attached clip flattens the picture and lets one rejection stop the rest of the scene.
+        const base=new Set(String(g.text).split(/\r?\n/).map(l=>l.trim()));
+        const wrote=p.prompt.split('\n').some(l=>/@VIDEO1/i.test(l)&&!/^@VIDEO1[ \t]*=/i.test(l)&&!GENERATED_LINK.test(l)&&!base.has(l.trim()));
+        const body=p.prompt.replace(/^[^\n]*@VIDEO1[^\n]*\n?/gim,'');
+        if(p.previousId&&!wrote&&!keepPrevious(g)){
           p.refs=p.refs.filter(r=>!r.previous);p.previousLinked=false;p.prompt=body;
         }
         const maximum=p.limit===30?20:50;
@@ -194,5 +198,5 @@
     };
     return section;
   }
-  root.StudioStaging={compile,fileFor,preview,version};
+  root.StudioStaging={compile,fileFor,preview,version,keepKey,keepPrevious};
 })(globalThis);

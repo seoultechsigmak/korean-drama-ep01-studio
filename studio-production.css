@@ -157,3 +157,5 @@ header .cuts-link[hidden]{display:none}
 #desk-refs .ref-label{margin:6px 8px 2px}
 #desk-refs small{display:block;margin:0 8px 8px}
 #desk-refs [data-state=missing],#desk-refs [data-state=check]{border-color:#c98a2b;background:#fff6e7}
+.keep-previous{display:flex;align-items:center;gap:8px;margin:4px 0;cursor:pointer}
+.reference[hidden]{display:none}

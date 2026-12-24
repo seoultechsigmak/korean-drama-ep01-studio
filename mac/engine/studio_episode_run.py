@@ -148,7 +148,9 @@ def submitted(p, records):
 
 def settled(row, stage, plan):
     """Only a film with a known outcome may be made again. Anything else could be paid twice."""
-    return bool(row['job'] and (row['result'] or stage == '씬 검수 보류' and plan.get('heldJob') == row['job']))
+    # '생성 거절' is written only after Higgsfield confirmed a terminal rejection.
+    return bool(row['job'] and (row['result'] or stage == '생성 거절'
+                                or stage == '씬 검수 보류' and plan.get('heldJob') == row['job']))
 
 
 def originals(runner, plans, records):
@@ -167,7 +169,8 @@ def originals(runner, plans, records):
             p['attemptId'] = f'{gid}-R{next_ordinal(runner, gid):02d}'
     for p in plans:
         prev = p.get('previousId')
-        if prev and prev in records and prev not in chosen and prev not in already:
+        if (any(r.get('previous') for r in p['refs']) and prev in records
+                and prev not in chosen and prev not in already):
             already[prev] = source(runner, records[prev])
     return already, plans
 

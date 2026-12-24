@@ -935,7 +935,14 @@ class Pipeline:
         production = getattr(self, 'production', False)
         held = self.held_scenes = getattr(self, 'held_scenes', {})
         waiting = [p for p in plans if p['id'] not in pending]
-        active = []
+        active, broken = [], set()
+        def stopped(p):
+            # Without an attached film a clip does not depend on the one before it.
+            if production and not (p['id'] in broken or any(r.get('prior') in broken for r in p['refs'])):
+                return False
+            if production:
+                broken.add(p['id'])
+            return p['scene'] in held
         for p in plans:
             if p['id'] in pending:
                 manifest, job = pending.pop(p['id'])
@@ -945,10 +952,10 @@ class Pipeline:
                 active.append((p, manifest, job, None, None))
         ensure(not pending and len(active) <= slots, '기존 제출 목록과 승인 범위가 다릅니다.')
         while active or waiting:
-            waiting = [p for p in waiting if p['scene'] not in held]
+            waiting = [p for p in waiting if not stopped(p)]
             while len(active) < slots:
                 rendering = {row[0]['scene'] for row in active}
-                index = next((i for i,p in enumerate(waiting) if p['scene'] not in rendering and p['scene'] not in held), None)
+                index = next((i for i,p in enumerate(waiting) if p['scene'] not in rendering and not stopped(p)), None)
                 if index is None:
                     break
                 if active and getattr(getattr(self, 'runner', None), 'state', {}).get('control') in ('pause','cancel'):
@@ -956,6 +963,8 @@ class Pipeline:
                 p = waiting.pop(index)
                 result = enqueue(p)
                 if result is None and production and p['scene'] in held:
+                    broken.add(p['id'])
+                    waiting = [p for p in waiting if not stopped(p)]
                     continue
                 active.append((p, *result))
             if not active:
@@ -968,6 +977,7 @@ class Pipeline:
                 if not production or not manifest.get('production'):
                     raise
                 held[p['scene']] = str(exc)[:2000]
+                broken.add(p['id'])
                 continue
             if slots > 1:
                 ensure(p['scene'] in held or self.db.rows().get(p['id'], {}).get('result'),

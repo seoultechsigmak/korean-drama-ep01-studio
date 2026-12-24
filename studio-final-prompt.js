@@ -9,7 +9,7 @@
     '트랑':'long black wavy hair, bare face, no glasses', '나디아':'dusty rose hijab, thin round gold glasses',
     '아델':'shoulder-length wavy blonde hair, bare face, no glasses, no bag',
     '루카스':'short curly black hair, bare face, no glasses, plain yellow football shirt without crest or brand',
-    '시우':'bare face, no glasses', '장홍':'short black hair, round glasses', '김 선생님':'black bob, thin round gold glasses, grey cardigan'};
+    '시우':'bare face, no glasses', '장홍':'short black hair, round glasses, olive zip hoodie over a white T-shirt, dark jeans', '김 선생님':'black bob, thin round gold glasses, grey cardigan'};
   // Scenes where the script changes what the sheet shows.
   const changes = {
     'E2-1-S01':{'나디아':'a white towel wrapped round her hair instead of the hijab, thin round gold glasses'},
@@ -140,6 +140,14 @@
       return who && capital(nameOf(who))+' has the '+(items[q.label] || q.label).replace(/^(?:her|his) /,'');
     }).filter(Boolean);
     const opening = held(entries[0].cut,'fromHolderId','fromVisible');
+    if (p.previousLinked === false) {
+      // No earlier film is attached, so the text carries where that clip ended.
+      for (let i = scenes.length; i--;) scenes[i] = scenes[i].replace(/(?:^|\s)[^.]*\bstarts empty\./gu,'').trim();
+      const now = entries[0].cut, pose = k => [...new Set(now.cast.filter(c => c.visible !== false && c.pose === k).map(c => capital(nameOf(c.name))))];
+      const there = [...new Set(now.props.filter(q => q.type !== 'fixture' && q.fromVisible && !q.fromHolderId && items[q.label]).map(q => items[q.label]))];
+      scenes.push(['The scene is already under way at the first frame',...['seated','standing'].filter(k => pose(k).length).map(k => 'already '+k+': '+pose(k).join(', ')),
+        ...(there.length ? ['already in place: '+there.join(', ')] : [])].join('. ').replace(/\. a/g,'. A')+'.');
+    }
     if (opening.length) scenes.push([...new Set(opening)].join('. ')+'.');
     const task = edited.match(/^SCENE TASK \/ (.+)$/mu)?.[1];
     const base = new Set(g.text.replace(/\r/g,'').split('\n').map(plain));
@@ -171,7 +179,7 @@
       'PHYSICS\nObjects have weight and rest on real surfaces. In a hand-over the receiver grips first, then the giver lets go.',
       'AUDIO\nThe sound of the place and of the actions only. Each quoted line is spoken once, in this order, by the named person, in Korean.',
       ...(notes.length ? ["DIRECTOR'S NOTES\n"+notes.join(' ')] : []),
-      'HOLD FOR THE FULL TIMELINE\nSame faces, clothes and light in every shot. One of each object, unbranded. Clean picture without subtitles or music.'
+      'HOLD FOR THE FULL TIMELINE\nSame faces, clothes and light in every shot. One of each object, unbranded. Natural skin texture with visible pores, crisp contrast with true blacks, neutral exposure. Clean picture without subtitles or music.'
     ].join('\n\n');
   }
   root.StudioFinalPrompt = {build, sections, quotes, nameOf};

@@ -39,9 +39,9 @@ globalThis.StudioCastCatalog = {
     },
     "장홍": {
       "url": "",
-      "sha256": "4f3cecff921bed7fa3e7ae595aeae7bbc262708660b44ad329d44dc0e9d6d6d6",
-      "filename": "장홍.png",
-      "itemHash": "38f22c68562b0316959dc75853457c5571955d6de594019db12609b3c5d46453"
+      "sha256": "3252ca72ca331a79fb936e4c8b1d25c4f35c71bf80e48e45abe1f272bcc1357d",
+      "filename": "2-1화_장홍_갈색후드_상반신_보조.png",
+      "itemHash": "cd35da990a89354c198caccf2abf7257b7c527e775dbd9eef3c4833c70b2a93b"
     },
     "정 선생님": {
       "url": "media/episodes/3/references/TEACHER_JEONG-9dfb787d6aa1.png",

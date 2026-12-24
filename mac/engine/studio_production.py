@@ -824,13 +824,13 @@ class Production:
                 and (not linked or (linked[0]['role'] == 'video' and linked[0]['tag'] == '@VIDEO1')),
                 f'{gid} 같은 씬과 버전의 직전 묶음 {prev} 참조(@VIDEO1)를 확인하세요.')
         prior_original = (existing or {}).get(prev)
-        if prev and prev not in earlier and not prior_original:
+        if linked and prev not in earlier and not prior_original:
             row = records.get(prev) or records.get(legacy_id(prev))
             if row:
                 done = json.loads(row['result']) if row['result'] else {}
                 require(done.get('reviewed') and done.get('delivered') == len(json.loads(row['shots'])),
                         f'{gid} 직전 묶음 전체가 검수·전달된 뒤에만 연결할 수 있습니다.')
-        if prev and 'previousCuts' in p:
+        if linked and 'previousCuts' in p:
             # IDs can be identical across layouts. Compare the actual approved cut sequence.
             row = records.get(prev) or records.get(legacy_id(prev))
             previous_cuts = earlier[prev]['shots'] if prev in earlier else json.loads(row['shots']) if row else None
@@ -1057,16 +1057,19 @@ class Production:
                         missing.add(records[key].get('storage_gid',key))
             if missing and self.ledger.execute("SELECT 1 FROM sqlite_master WHERE name='studio_review'"):
                 waiting = set()
-                for row in self.ledger.execute("SELECT gid,plan FROM studio_review WHERE stage!='씬 검수 보류'"):
+                for row in self.ledger.execute("SELECT gid,plan FROM studio_review WHERE stage NOT IN ('씬 검수 보류','생성 거절')"):
                     if row['gid'] not in missing:
                         continue
                     saved = json.loads(row['plan'])
                     if saved.get('production') and saved.get('scope') == self.scope:
                         waiting.add(saved['id'])
-                blocked_scenes = {p['scene'] for p in plans if p['id'] in waiting or p.get('previousId') in waiting}
+                # A clip waits only for itself or for a film it really attaches.
+                for p in sorted(plans, key=lambda p: p['sequence']):
+                    if p['id'] in waiting or any(r.get('previous') for r in p['refs']) and p.get('previousId') in waiting:
+                        waiting.add(p['id'])
                 blocked = [dict(id=p['id'],scene=p['scene'],reason='이전 제출 기록 확인 필요')
-                           for p in plans if p['scene'] in blocked_scenes]
-                plans = [p for p in plans if p['scene'] not in blocked_scenes]
+                           for p in plans if p['id'] in waiting]
+                plans = [p for p in plans if p['id'] not in waiting]
             # One scene with a changed cut plan or a missing master must not refuse the others.
             existing, fresh, refused = {}, [], None
             for number in dict.fromkeys(p['scene'] for p in plans):

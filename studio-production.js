@@ -748,6 +748,18 @@
       card.dataset.planned=storedId(gid,v.limit);
       const desc=el('p',scene?.title||'','scene-name');
       card.querySelector('.prompt-head').after(desc);
+      if(seq>1){
+        const label=el('label',undefined,'keep-previous'),box=el('input');
+        box.type='checkbox';box.checked=StudioStaging.keepPrevious(g);
+        box.onchange=()=>{
+          try{localStorage.setItem(StudioStaging.keepKey(g),box.checked?'1':'')}
+          catch{box.checked=false;info.textContent='저장 공간이 부족해 바꾸지 못했습니다.';return;}
+          const film=card.querySelector('[data-previous]');if(film)film.hidden=!box.checked;
+          resolved=new WeakMap();invalidate();
+        };
+        label.append(box,' 앞 영상 첨부 (동작을 꼭 이어야 할 때만)');
+        desc.after(label);
+      }
     }
   }
   function render(v){
