@@ -152,7 +152,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3']){
     assert.match(direction,/Never reproduce face masks from a sheet/);
     assert.ok(!/NaN|undefined|Infinity/.test(p.prompt));
     const boards=p.refs.filter(r=>r.previsSheet),current=boards.at(-1);
-    assert.equal(boards.length,p.sequence);
+    assert.equal(boards.length,1);
     assert.equal(current.boardId,p.id);
     assert.deepEqual([current.tag],p.stageTags);
     assert.ok(p.refs.some(r=>r.realLocation&&(r.url||r.locationPhoto||r.lookupTitle)));
@@ -184,7 +184,7 @@ for(const k of ['1-1','1-2','2-1','2-2','2-3']){
     assert.deepEqual(used,new Set(p.refs.map(r=>r.tag)),p.id);
     if(p.sequence>1){
       assert.equal(p.previousId,prev.id);
-      for(const r of prev.refs.filter(r=>r.role==='image')){
+      for(const r of prev.refs.filter(r=>r.role==='image'&&!r.previsSheet)){
         assert.equal(images.find(x=>x.tag===r.tag).assetKey,r.assetKey);
       }
     }

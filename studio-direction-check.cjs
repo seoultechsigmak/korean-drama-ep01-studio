@@ -121,9 +121,9 @@ function compare(k,limit,layout) {
       assert.ok(row.includes('caller on the phone display')&&!row.includes('mouths at rest'),id+' caller');
     });
     assert.equal(p.refs.filter(r=>r.role==='video').length,Number(continues&&p.previousLinked!==false),id+' previous film');
-    assert.equal(p.refs.filter(r=>r.board).length,p.sequence,id+' continuity boards');
+    assert.equal(p.refs.filter(r=>r.board).length,1,id+' own board only');
     if(continues) {
-      const images=x=>x.refs.filter(r=>r.role==='image').map(r=>r.assetKey);
+      const images=x=>x.refs.filter(r=>r.role==='image'&&!r.board).map(r=>r.assetKey);
       const carried=new Set(images(p));
       assert.ok(images(previous).every(key=>carried.has(key)),id+' missing earlier image');
     }

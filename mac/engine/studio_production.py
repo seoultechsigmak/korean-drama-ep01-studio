@@ -79,7 +79,7 @@ def batch_limit(plans):
 
 
 def validate_staging(request):
-    """Only the current group's sheets direct framing. Earlier sheets remain continuity references."""
+    """Only the current group's sheets direct framing."""
     require(request.get('staging') == STAGING, '제작실을 새로고침하고 실제 장소와 프리비즈 구도표를 확인하세요.')
     for p in request['plans']:
         gid = p.get('id', '')
@@ -991,6 +991,14 @@ class Production:
             prior = group_id(p, step, production=production)
             if prior in earlier:
                 inherited = earlier[prior]['hashes']
+                # Clips priced together share people, places and props under one number. Each has its own
+                # storyboard, and a clip made earlier may have used pictures that were replaced since.
+                sheets = set(earlier[prior].get('stageTags') or [])
+                changed = [tag for tag, sha in inherited.items()
+                           if tag.startswith('@IMAGE') and tag not in sheets and p['hashes'].get(tag) != sha]
+                require(not changed, f"{gid} 앞 묶음 {prior}과 같은 자료와 번호를 유지하세요. {', '.join(changed)}")
+                require(all(tag not in sheets or p['hashes'][tag] != inherited[tag] for tag in p.get('stageTags') or []),
+                        f'{gid} 앞 묶음의 구도표 대신 현재 묶음의 구도표를 지정하세요.')
             else:
                 row = records.get(prior)
                 if not row or (not row['result'] and prior not in (existing or {})) or not row['hashes']:
@@ -999,10 +1007,6 @@ class Production:
             for tag, value in inherited.items():
                 if tag.startswith('@VOICE:') and tag in p['hashes']:
                     require(p['hashes'][tag] == value, f'{gid} {tag[7:]} 음색이 앞 묶음과 다릅니다.')
-            changed = [tag for tag, sha in inherited.items() if tag.startswith('@IMAGE') and p['hashes'].get(tag) != sha]
-            require(not changed, f"{gid} 앞 묶음 {prior}과 같은 자료와 번호를 유지하세요. {', '.join(changed)}")
-            require(not set(p.get('stageTags', [])).intersection(inherited),
-                    f'{gid} 앞 묶음의 구도표 대신 현재 묶음의 구도표를 지정하세요.')
         p['fingerprint'] = hashlib.sha256(json.dumps([gid, p['prompt'], p['shots'], p['seconds'],
             [(r['role'], r.get('prior') or r.get('inheritedMedia') or assets[r['asset']]['sha'])
              for r in p['refs']]], sort_keys=True).encode()).hexdigest()

@@ -25,6 +25,7 @@ function plans(k, groups, selection = groups, edited = g => g) {
 const spoken = prompts => prompts.flatMap(x => x.prompt.match(/^(?:Spoken once by |대사 · |“).*$/gm) || []);
 const refs = (p,role) => p.refs.filter(r => r.role === role);
 const images = p => refs(p,'image').map(r => r.assetKey);
+const shared = p => refs(p,'image').filter(r => !r.board).map(r => r.assetKey);
 const voices = p => refs(p,'audio').map(r => r.character);
 const pad = n => String(n).padStart(2,'0');
 
@@ -82,7 +83,7 @@ function check(k) {
     assert.deepEqual(refs(p,'video').map(r => r.tag),prev && p.previousLinked!==false ? ['@VIDEO1'] : [],id);
     if (prev) {
       const carried = new Set(images(p));
-      assert.ok(images(prev).every(key => carried.has(key)),id + ' inherited images');
+      assert.ok(shared(prev).every(key => carried.has(key)),id + ' inherited images');
     }
     assert.deepEqual([...(new Set(p.prompt.match(/@(?:IMAGE|AUDIO|VIDEO)\d+/g)))].sort(),
       p.refs.map(r => r.tag).sort(),id + ' unbound tags');

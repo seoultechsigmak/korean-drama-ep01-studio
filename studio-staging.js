@@ -65,8 +65,8 @@
     }
     const out=[];
     let prev,inventory,problem,firstGroup,previousCut;
-    // Rebuild the same image numbering even when only a later group was selected.
-    // A new portrait is appended after all earlier boards; old tags never shift.
+    // People, places and props keep one number through the scene, whichever clip was selected.
+    // Only this clip's own storyboard is attached, numbered after them.
     for(const p of plans){
       const g=lookup.get(p.id);
       if(!g || prev!==g.scene_id){
@@ -108,9 +108,10 @@
           }
         }
         for(const photo of photos)bindPlace(photo);
-        const boardTag=bind('BOARD:'+p.id,{role:'image',category:'etc',url:'',previous:false,
-          label:'프리비즈 구도표 · S#'+p.scene+' 묶음 '+p.sequence,previsSheet:true,board,boardId:p.id});
+        const boardTag='@IMAGE'+(inventory.size+1);
         p.refs=[...[...inventory.values()].map(r=>({...r,inherited:firstGroup.get(r.assetKey)<p.sequence})),
+          {role:'image',category:'etc',url:'',previous:false,tag:boardTag,assetKey:'BOARD:'+p.id,inherited:false,
+            label:'프리비즈 구도표 · S#'+p.scene+' 묶음 '+p.sequence,previsSheet:true,board,boardId:p.id},
           ...p.refs.filter(r=>!image(r))];
         // Every clip stands on its own unless a person turns the earlier clip on:
         // an attached clip flattens the picture and lets one rejection stop the rest of the scene.
@@ -121,14 +122,14 @@
           p.refs=p.refs.filter(r=>!r.previous);p.previousLinked=false;p.prompt=body;
         }
         const maximum=p.limit===30?20:50;
-        if(inventory.size>maximum)p.errors.push('구도표와 장소 사진을 포함해 이미지 '+inventory.size+'장입니다. 모델 한도 '+maximum+'장 안에서 묶음을 조정하세요.');
+        if(inventory.size+1>maximum)p.errors.push('구도표와 장소 사진을 포함해 이미지 '+(inventory.size+1)+'장입니다. 모델 한도 '+maximum+'장 안에서 묶음을 조정하세요.');
         p.stageTags=[boardTag];p.stageVersion=version;
         const edited=p.prompt;
         let prompt=clean(p.prompt,g).replace(promptTag,t=>aliases.get(t.toUpperCase())||t);
         const notes=[];
         for(const r of p.refs.filter(r=>r.realLocation||r.previsSheet)){
           const line=r.tag+' = '+r.label+(r.realLocation?' · '+(r.guide||'actual site, architecture, materials and fixed furnishings only.'):
-            r.inherited?' · earlier continuity only. Do not replay.':' · current composition and motion only.');
+            ' · current composition and motion only.');
           const re=new RegExp('^'+r.tag+'[ \\t]*=[^\\n]*','m');
           if(re.test(prompt))prompt=prompt.replace(re,()=>line);else notes.push(line);
         }

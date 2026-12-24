@@ -89,8 +89,7 @@
 
   function reference(r, plan, g) {
     if (r.previous) return 'the previous clip of this scene. Match only its last positions, light and room sound. Take faces and clothes from the sheets. Never replay its action.';
-    if (r.previsSheet) return r.inherited ? 'storyboard of an earlier clip. Ignore it.' :
-      'storyboard with the camera angle and seating for the times printed under each frame. Its blocks and colours are placeholders: show real people, real furniture and ordinary books, never the grid or its labels.';
+    if (r.previsSheet) return 'storyboard: camera angle and seating at the times printed under each frame. Placeholder blocks only: show real people, furniture and books, never the grid or labels.';
     if (r.realLocation || r.category === 'location') return 'the real place'+(r.guide ? '. '+r.guide : ': architecture and fixed furniture only, without its bystanders or watermarks.');
     if (r.role === 'audio') return nameOf(r.character)+"'s voice, for timbre and accent only.";
     if (r.category === 'character') {
